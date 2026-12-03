@@ -21,7 +21,7 @@ public static class Ambient
         if (!Autoloader.Implements(componentType, typeof(IHasDefaultInstance<>)))
             return Injector.Instance.Instanciate(componentType);
 
-        var factory = componentType.GetMethod(nameof(IHasDefaultInstance<>.GetDefaultInstance), BindingFlags.Public | BindingFlags.Static, [])
+        var factory = componentType.GetMethod(nameof(IHasDefaultInstance<>.GetDefaultInstance), BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy, [])
             ?? throw new InvalidOperationException($"[{componentType.FullName}] implements IHasDefaultInstance but declares no public static GetDefaultInstance()");
 
         return factory.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [], null)!;
