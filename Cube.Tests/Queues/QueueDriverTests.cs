@@ -97,6 +97,20 @@ public sealed class QueueDriverTests(TestDatabases databases) : IClassFixture<Te
     }
 
     [Fact]
+    public void ADatabaseDriverCreatesItsTableInEachAmbientDatabase()
+    {
+        var driver = new DatabaseQueueDriver();
+        using var first = new Database();
+        using var second = new Database();
+
+        Database.WithInstance(first, () => driver.Push("mails", QueuedItem.Now("first")));
+        Database.WithInstance(second, () => driver.Push("mails", QueuedItem.Now("second")));
+
+        Assert.Equal("first", Database.WithInstance(first, () => driver.Next("mails"))?.Payload);
+        Assert.Equal("second", Database.WithInstance(second, () => driver.Next("mails"))?.Payload);
+    }
+
+    [Fact]
     public void ARedisDriverNeedsAHost()
     {
         var environment = new Cube.Env.AppEnvironment();

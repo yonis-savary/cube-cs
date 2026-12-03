@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Cube.Data.Models;
 using Cube.Data.Sql;
 using Cube.Data.Sql.Migrations;
@@ -6,7 +7,8 @@ namespace Cube.Queues.Drivers;
 
 public sealed class DatabaseQueueDriver(string table = "__cube_queue", Database? database = null) : IQueueDriver
 {
-    volatile bool tableIsReady;
+    // Per database: one driver serves every database the ambient instance points to, a tenant's or a test's
+    readonly ConditionalWeakTable<Database, object> readyDatabases = [];
 
     public string Table { get; } = table;
 
@@ -14,11 +16,12 @@ public sealed class DatabaseQueueDriver(string table = "__cube_queue", Database?
 
     public void CreateTableIfMissing()
     {
-        if (tableIsReady)
+        var current = Database;
+        if (readyDatabases.TryGetValue(current, out _))
             return;
 
-        if (Database.MissingTable(Table))
-            Plan.ForDatabase(Database).Create(Table, [
+        if (current.MissingTable(Table))
+            Plan.ForDatabase(current).Create(Table, [
                 ModelField.Id(),
                 ModelField.String("queue", 255).NotNull(),
                 ModelField.String("payload").NotNull(),
@@ -26,7 +29,7 @@ public sealed class DatabaseQueueDriver(string table = "__cube_queue", Database?
                 ModelField.Decimal("available_at", 20, 0).NotNull(),
             ]);
 
-        tableIsReady = true;
+        readyDatabases.AddOrUpdate(current, true);
     }
 
     public void Push(string queue, QueuedItem item)
