@@ -43,6 +43,12 @@ public sealed class PostgresBuilder : QueryBuilder
         return command.ExecuteScalar();
     }
 
+    public override Task<object?> ExecuteInsertAsync(DbCommand command, string primaryKey, CancellationToken cancellation = default)
+    {
+        command.CommandText += $"\nRETURNING {Quote(primaryKey)}";
+        return command.ExecuteScalarAsync(cancellation);
+    }
+
     public override SqlStatement HasTable(string table) =>
         new("SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = @p0", [table]);
 

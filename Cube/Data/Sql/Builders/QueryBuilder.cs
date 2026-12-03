@@ -115,6 +115,15 @@ public abstract class QueryBuilder
         return lastInsertId.ExecuteScalar();
     }
 
+    public virtual async Task<object?> ExecuteInsertAsync(DbCommand command, string primaryKey, CancellationToken cancellation = default)
+    {
+        await command.ExecuteNonQueryAsync(cancellation);
+        await using var lastInsertId = command.Connection!.CreateCommand();
+        lastInsertId.Transaction = command.Transaction;
+        lastInsertId.CommandText = LastInsertIdQuery;
+        return await lastInsertId.ExecuteScalarAsync(cancellation);
+    }
+
     protected virtual string LastInsertIdQuery => throw new NotSupportedException($"[{GetType().Name}] does not know how to read the last inserted id");
 
     public SqlStatement Build(Query query)
