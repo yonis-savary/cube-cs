@@ -147,7 +147,7 @@ public sealed partial class Route : IRouteElement
     {
         var method = Callback.Method;
         var parameters = method.GetParameters();
-        var arguments = injector.GetDependencies(method, GivenValues(parameters, request), method.DeclaringType);
+        var arguments = injector.GetDependencies(method, await GivenValues(parameters, request), method.DeclaringType);
 
         var received = arguments.FirstOrDefault() as Request ?? request;
         var slugObjects = new Dictionary<string, object?>(request.SlugValues.ToDictionary(slug => slug.Key, slug => (object?)slug.Value));
@@ -161,7 +161,7 @@ public sealed partial class Route : IRouteElement
         return ToResponse(await Unwrap(result, method.ReturnType));
     }
 
-    static object?[] GivenValues(ParameterInfo[] parameters, Request request)
+    static async Task<object?[]> GivenValues(ParameterInfo[] parameters, Request request)
     {
         if (parameters.Length == 0)
             return [];
@@ -172,7 +172,7 @@ public sealed partial class Route : IRouteElement
 
         for (var index = 0; index < slugs.Length; index++)
             given[index + 1] = index + 1 < parameters.Length
-                ? ToSlugParameter(parameters[index + 1], slugs[index].Key, slugs[index].Value)
+                ? await ToSlugParameter(parameters[index + 1], slugs[index].Key, slugs[index].Value)
                 : slugs[index].Value;
 
         return given;
@@ -189,13 +189,13 @@ public sealed partial class Route : IRouteElement
         return rebuilt;
     }
 
-    static object? ToSlugParameter(ParameterInfo parameter, string slug, string value)
+    static async ValueTask<object?> ToSlugParameter(ParameterInfo parameter, string slug, string value)
     {
         var type = Nullable.GetUnderlyingType(parameter.ParameterType) ?? parameter.ParameterType;
         if (type == typeof(string) || type == typeof(object))
             return value;
         if (typeof(Model).IsAssignableFrom(type))
-            return ToModelParameter(type, slug, value);
+            return await ToModelParameter(type, slug, value);
 
         var converter = TypeDescriptor.GetConverter(type);
         if (!converter.CanConvertFrom(typeof(string)))
@@ -211,12 +211,12 @@ public sealed partial class Route : IRouteElement
         }
     }
 
-    static Model ToModelParameter(Type type, string slug, string value)
+    static async ValueTask<Model> ToModelParameter(Type type, string slug, string value)
     {
         Model? found;
         try
         {
-            found = Model.FindByKey(type, value);
+            found = await Model.FindByKeyCore(true, type, value, null, default);
         }
         catch (FormatException)
         {
