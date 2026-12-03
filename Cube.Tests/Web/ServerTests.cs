@@ -1,6 +1,7 @@
 using System.Text;
 using Cube.Core;
 using Cube.Env;
+using Cube.Env.Sessions;
 using Cube.Env.Logging;
 using Cube.Tests.Env.Logging;
 using Cube.Web;
@@ -77,5 +78,24 @@ public class ServerTests
         var error = provider.Lines.Single(line => line.Level == LogLevel.Error);
         Assert.Equal("Unhandled exception on GET /broken", error.Message);
         Assert.Equal("Stock is negative", error.Exception?.Message);
+    }
+
+    [Fact]
+    public async Task TheSessionOfARequestIsSavedIntoItsCookie()
+    {
+        var context = Context("GET", "/cart");
+        string? temporaryFile = null;
+
+        await Handle(context, Route.Get("/cart", () =>
+        {
+            temporaryFile = TemporaryFiles.Instance.Create();
+            Session.Instance.Set("cart", "desk");
+        }));
+
+        var cookie = context.Response.Headers.SetCookie.ToString();
+        Assert.StartsWith("cube_session=", cookie);
+        Assert.Contains("samesite=lax", cookie);
+        Assert.Contains("httponly", cookie);
+        Assert.False(File.Exists(temporaryFile));
     }
 }

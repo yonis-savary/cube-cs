@@ -1,16 +1,18 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Cube.Data.Models;
 using Cube.Helpers;
 using Microsoft.AspNetCore.Http;
 
 namespace Cube.Web.Http;
 
-public sealed class Response
+public sealed partial class Response
 {
     static readonly JsonSerializerOptions JsonOptions = new() { Converters = { new ModelJsonConverter() } };
 
     readonly Dictionary<string, string> headers = new(StringComparer.OrdinalIgnoreCase);
+    readonly List<ResponseCookie> cookies = [];
     bool corsDefined;
 
     public Response(int status = StatusCode.NoContent, string? body = null, IReadOnlyDictionary<string, string>? headers = null)
@@ -25,6 +27,10 @@ public sealed class Response
     public string Body { get; }
 
     public IReadOnlyDictionary<string, string> Headers => headers;
+
+    public IReadOnlyList<ResponseCookie> Cookies => cookies;
+
+    public string? FilePath { get; private init; }
 
     public bool IsOk => Status / 100 == 2;
 
@@ -41,6 +47,22 @@ public sealed class Response
 
     public static Response Html(string value, int status = StatusCode.Ok) =>
         new(status, value, new Dictionary<string, string> { ["Content-Type"] = "text/html; charset=utf-8" });
+
+    public static Response File(string path, int status = StatusCode.Ok, string? attachmentFile = null)
+    {
+        var response = new Response(status) { FilePath = Path.GetFullPath(path) };
+        if (attachmentFile is null)
+            return response.WithHeaders(new Dictionary<string, string> { ["Content-Type"] = MimeTypes.FromFileName(path) });
+
+        return response.WithHeaders(new Dictionary<string, string>
+        {
+            ["Content-Type"] = MimeTypes.Default,
+            ["Content-Disposition"] = AttachmentDisposition(Path.GetFileName(attachmentFile)),
+        });
+    }
+
+    public static Response Download(string path, int status = StatusCode.Ok, string? attachmentFile = null) =>
+        File(path, status, attachmentFile ?? Path.GetFileName(path));
 
     public static Response FromThrowable(Exception exception)
     {
@@ -115,6 +137,13 @@ public sealed class Response
     public static Response NotExtended(object? content = null) => FromContent(StatusCode.NotExtended, content);
     public static Response NetworkAuthenticationRequired(object? content = null) => FromContent(StatusCode.NetworkAuthenticationRequired, content);
 
+    // RFC 6266: a quoted ASCII fallback for old clients, then the exact UTF-8 name
+    static string AttachmentDisposition(string filename) =>
+        $"attachment; filename=\"{NonAsciiOrQuote().Replace(filename, "_")}\"; filename*=UTF-8''{Uri.EscapeDataString(filename)}";
+
+    [GeneratedRegex(@"[^\x20-\x7E]|[""\\]")]
+    private static partial Regex NonAsciiOrQuote();
+
     static Response Redirect(int status, string location) =>
         new Response(status).WithHeaders(new Dictionary<string, string> { ["Location"] = location });
 
@@ -133,6 +162,12 @@ public sealed class Response
         foreach (var (name, value) in defaults)
             headers.TryAdd(name, value);
 
+        return this;
+    }
+
+    public Response WithCookie(string name, string value, CookieOptions? options = null)
+    {
+        cookies.Add(new ResponseCookie(name, value, options ?? new CookieOptions()));
         return this;
     }
 
@@ -177,8 +212,12 @@ public sealed class Response
         http.StatusCode = Status;
         foreach (var (name, value) in headers)
             http.Headers[name] = value;
+        foreach (var cookie in cookies)
+            http.Cookies.Append(cookie.Name, cookie.Value, cookie.Options);
 
-        if (Body != "")
+        if (FilePath is not null)
+            await http.SendFileAsync(FilePath, cancellation);
+        else if (Body != "")
             await http.Body.WriteAsync(Encoding.UTF8.GetBytes(Body), cancellation);
     }
 }

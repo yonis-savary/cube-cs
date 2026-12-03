@@ -5,8 +5,8 @@ It keeps Cube's philosophy: registration derived from the code, typed configurat
 support without magic, and short readable code. It targets .NET 10.
 
 The project is at the proof-of-concept stage: [ROADMAP.md](./ROADMAP.md) describes what is planned
-and in which order. Steps 1 to 5, the kernel, HTTP, data, generation and migrations, then the CLI,
-are done.
+and in which order. Steps 1 to 6, the kernel, HTTP, data, generation and migrations, the CLI, then
+the core of security, are done.
 
 ## Requirements
 
@@ -850,6 +850,159 @@ the project, and its `RootNamespace` (or its name) gives the namespace. `--direc
 rule IDE0130 wants. A deployed binary has no `.csproj` next to it, so these commands stop with an
 error there.
 
+## What step 6 provides
+
+### Sessions
+
+`Server` gives every request a `Session`, read from its cookie on first use and saved after the
+route ran. A session that stays empty is never stored and sets no cookie.
+
+```csharp
+Route.Post("/cart", (Request request) =>
+{
+    var cart = Session.Instance.Namespace("cart");          // keys of its own, apart from the others
+    cart.Set("desk", cart.Get<long>("desk") + 1);
+    return cart.Values;
+});
+```
+
+`Get`, `Set`, `Has`, `Unset` and `Clear` on the session itself use the configured namespace
+(`cube`). Values go through JSON between two requests: a number comes back as a `long` or a
+`double`, an object as a `Dictionary<string, object?>`. `RegenerateId()` drops the stored session
+and moves its values to a new id. An id the store does not know is never adopted, so a planted
+cookie cannot fixate a session.
+
+| `SessionConfiguration` option | Default | Does |
+|---|---|---|
+| `namespace` | `"cube"` | the namespace of `Session.Get()` and `Set()` |
+| `store` | `MemorySessionStore.Instance` | where sessions live: in the process, or `new DatabaseSessionStore()` |
+| `cookieName` | `"cube_session"` | the cookie holding the id, `HttpOnly`, on path `/` |
+| `sameSite` | `SameSiteMode.Lax` | its `SameSite` attribute |
+| `secureCookie` | `null` | `Secure` attribute; `null` sets it on HTTPS requests, `X-Forwarded-Proto` included |
+
+Both stores take a `lifetime` (24 minutes, PHP's default), counted from the last request that
+used the session. The memory store loses its sessions when the process stops, and is not shared
+between two instances of the application: use `DatabaseSessionStore` behind a load balancer. It
+creates its `__cube_session` table on first use, through the `Plan` of the database, and purges
+expired rows when it stores a new session.
+
+### Authentication
+
+`Authentication` keeps the logged user in its own session namespace. Declare its provider in your
+configuration:
+
+```csharp
+new AuthenticationConfiguration(new PasswordAuthentication(typeof(Customer), ["email", "login"], "password"))
+```
+
+Then, in a controller:
+
+```csharp
+public Response Login(LoginRequest request)
+{
+    if (!Authentication.Instance.Attempt(request.Validated<string>("login")!, request.Validated<string>("password")))
+        return Response.Unauthorized("Wrong login or password");
+
+    return Response.Json(Authentication.Instance.User<Customer>());
+}
+```
+
+`Login(user)` and `LoginById(id)` log a user in without credentials, `Logout()` forgets them, and
+both regenerate the session id. `IsLogged()`, `User()`, `User<TUser>()` and `UserId()` read the
+logged user back, rebuilt from the session without a query: the credential fields of the provider
+are never stored.
+
+| Provider | Does |
+|---|---|
+| `ModelAuthentication(typeof(Customer))` | finds users by primary key, checks nothing |
+| `PasswordAuthentication(model, loginFields, passwordField, saltField?)` | `Attempt()` checks a bcrypt hash, salted with `saltField` when given |
+| your class implementing `IVerifiesBearerTokens` | `UserByBearerToken()` answers the user of a token |
+
+`PasswordAuthentication` verifies the `$2y$` hashes of PHP's `password_hash()`, and
+`PasswordAuthentication.HashPassword(password, salt?)` makes new ones. An unknown login still runs
+one verification, so a response time does not tell which logins exist.
+
+### Middlewares
+
+| Middleware | Does |
+|---|---|
+| `BearerAuthentication` | logs in the user of an `Authorization: Bearer` token for this request only; a refused token answers `401` with `WWW-Authenticate: Bearer error="invalid_token"` |
+| `CrossOriginProtection` | refuses `POST`, `PUT`, `PATCH` and `DELETE` sent from another site, `403` |
+| `AuthenticationMiddleware<TSelf>` | your permission check, with `Guard()` |
+
+`CrossOriginProtection` lets a request through when `Sec-Fetch-Site` says `same-origin` or
+`none`, or when its `Origin` is listed in `CrossOriginProtectionConfiguration(trustedOrigins)`.
+Without `Sec-Fetch-Site`, it compares `Origin` with `Host`, and lets through the clients that send
+no `Origin` at all. Together with the `SameSite=Lax` session cookie, it replaces CSRF tokens.
+
+A permission middleware answers the permissions of the current user, and the response for those
+missing:
+
+```csharp
+public sealed class StaffOnly : AuthenticationMiddleware<StaffOnly>
+{
+    public override IEnumerable<string> GetUserPermissions() => Authentication.Instance.User<Staff>().Permissions;
+
+    public override Response GetErrorResponse(IReadOnlyList<string> missingPermissions) => Response.Forbidden();
+}
+
+StaffOnly.Guard(["products.read"], router =>
+{
+    router.AddRoutes(Route.Get("/products", List));
+    StaffOnly.Guard(["products.write"], nested => nested.AddRoutes(Route.Post("/products", Store)), router);
+});                                                          // POST /products needs both permissions
+```
+
+### Uploads
+
+A multipart form gives its files as `Upload`s, written to temporary files that are deleted when the
+request ends, unless `Move()` took them:
+
+```csharp
+public sealed class StoreInvoiceRequest : Request
+{
+    public override Rule GetRules() => Param.Object(new()
+    {
+        ["reference"] = Param.String(),
+        ["scan"] = new UploadRule().WithMaxSize(2 * Upload.MB).WithMimeType("application/pdf"),
+        ["attachments"] = Param.Array(new UploadRule()).Optional(),   // "attachments[]" inputs
+    });
+}
+
+var path = request.Validated<Upload>("scan")!.Move("Storage/Invoices", $"{reference}.pdf");   // null on failure, logged
+```
+
+`GetUpload(name)` and `GetUploads(name)` read them without validation. `UploadRule.FromBase64()`
+reads a base64 string or a data URI, whose declared type must match the content, and
+`UploadRule.FromRawBody()` reads the whole body of a request validating `RequestSource.RawBody`,
+bytes untouched. `WithMimeType()` checks the type found in the content, from its first bytes:
+images, PDF, ZIP, gzip, MP3, Ogg, MP4, and text.
+
+### Files
+
+| Call | Does |
+|---|---|
+| `Response.File(path, status, attachmentFile?)` | sends a file, typed from its extension |
+| `Response.Download(path, status, attachmentFile?)` | sends it as an attachment, named after the file unless given |
+| `Route.File("/robots.txt", "Public/robots.txt")` | a `GET` route serving one file, `404` when it is missing |
+| `new StaticServer("Public")` | a `WebApi` serving the files of a directory, `index.html` on `/` |
+| `new AssetServer("/assets/{file}", ["Assets"])` | serves the first file whose path ends with the slug |
+
+`StaticServer` refuses a path leaving its directory and, unless `secure: false`, any segment
+starting with a dot except `.well-known`. `RegisterFallbackRoute(router)` serves `index.html` for
+every other path, for a single-page application. Relative paths are read from the working
+directory.
+
+### Trusted proxies
+
+`request.GetClientIp()` answers the address of the client: `Ip`, or what the trusted proxies of the
+`RouterConfiguration` wrote in `X-Forwarded-For`, read from the right while the previous hop is
+trusted.
+
+```csharp
+new RouterConfiguration(trustedProxies: ["10.0.0.0/8", "fd00::/8", "192.168.1.10"])
+```
+
 ## Differences from Cube PHP
 
 | Cube PHP | cube-cs |
@@ -871,7 +1024,7 @@ error there.
 | a slug typed `int $id` is coerced by PHP | converted with its type converter, `404` when it fails |
 | the path is matched raw | decoded first, except `%2F` and `%25`: `{datetime:...}` and accented paths match |
 | `CORSConfiguration`, `withCORSHeaders()` | `CorsConfiguration`, `WithCorsHeaders()`, the .NET casing |
-| routes files, the route cache, `Route::file()`, uploads | not ported yet, see the roadmap |
+| routes files, the route cache | dropped: routes are compiled and held in memory |
 | values quoted with `PDO::quote()` into the SQL | bound parameters; a `{}` inside quotes is refused |
 | one PDO connection per `Database` | a pooled connection per statement, or the one of the current transaction |
 | the transaction depth on the `Database` | per async flow: concurrent requests never share a transaction |
@@ -898,6 +1051,22 @@ error there.
 | `web:serve` runs `php -S` | runs Kestrel in the same process |
 | `cache:clear`, `cube:dispatch`, queues, routines, websockets, `unix:serve`, OpenAPI, DTO, `models:to-types` | not ported yet: they come with their subsystems |
 | `configuration:cache`, `test` | dropped: nothing to cache, and `dotnet test` runs the tests |
+| `PHPGlobalSession` (PHP's own sessions, by default), `RedisSession` | `MemorySessionStore` by default, `DatabaseSessionStore`; no Redis yet |
+| `MemorySession`, a session per request | `new Session()` outside a request is that: nothing stored without a cookie |
+| the session cookie named after the project path | `cube_session`, set by `SessionConfiguration(cookieName)` |
+| `Straw`, `HasScopedSession`, `UserStorage` | `Session.Namespace(name)`; `UserStorage` waits for `Storage` |
+| `password_verify()` | BCrypt.Net-Next, which reads the same `$2y$` hashes |
+| `AuthenticationProvider`, `VerifiesCredentials`, `VerifiesBearerTokens` | `IAuthenticationProvider`, `IVerifiesCredentials`, `IVerifiesBearerTokens` |
+| `userId()` answers `false` when nobody is logged | `UserId()` answers `null` |
+| the authentication events | not ported yet, with `Event` (step 6b) |
+| `AuthenticationMiddleware`, static, `getUserPermission()` | `AuthenticationMiddleware<TSelf>`, an instance, `GetUserPermissions()` |
+| no CSRF protection | `CrossOriginProtection` and `SameSite=Lax` |
+| `Upload->error`, PHP's upload error codes | none: a broken or oversized form fails the request before the route runs |
+| `Upload->move()` into `Storage/Uploads` by default | `Move(directory)`: the directory is required until `Storage` exists |
+| `getUploads()`, `upload()`, `uploads()` | `Uploads`, `GetUpload()`, `GetUploads()` |
+| MIME types from `finfo` | from the extension, or from the first bytes of a known format |
+| `StaticServer` refuses `.php` files | refuses dot segments only: a .NET application ships no sources there |
+| `Autoloader::getAssetsFiles()` | the `directories` of the `AssetServer`, `Assets` by default |
 
 ## Contributing
 

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using Cube.Core.Exceptions;
@@ -14,6 +15,7 @@ public class Request
 {
     static readonly IReadOnlyDictionary<string, object?> NoValues = new Dictionary<string, object?>();
     static readonly IReadOnlyDictionary<string, string> NoStrings = new Dictionary<string, string>();
+    static readonly IReadOnlyList<Upload> NoUploads = [];
 
     IReadOnlyDictionary<string, string> headers = NoStrings;
     ValidationReturn? validation;
@@ -26,7 +28,10 @@ public class Request
         IReadOnlyDictionary<string, string>? headers = null,
         string body = "",
         string? ip = null,
-        IReadOnlyDictionary<string, string>? cookies = null)
+        IReadOnlyDictionary<string, string>? cookies = null,
+        IEnumerable<Upload>? uploads = null,
+        string scheme = "http",
+        byte[]? rawBody = null)
     {
         var queryStart = path.IndexOf('?');
         var parsedQuery = queryStart < 0 ? NoValues : ParseQueryString(path[(queryStart + 1)..]);
@@ -37,8 +42,11 @@ public class Request
         Post = Normalize(post ?? NoValues);
         this.headers = new Dictionary<string, string>(headers ?? NoStrings, StringComparer.OrdinalIgnoreCase);
         Body = body;
+        RawBody = rawBody ?? Encoding.UTF8.GetBytes(body);
         Ip = ip;
         Cookies = cookies ?? NoStrings;
+        Uploads = [.. uploads ?? NoUploads];
+        Scheme = scheme.ToLowerInvariant();
 
         var decodesJsonBody = IsJson && body != "" && Post.Count == 0;
         if (decodesJsonBody && GetJson() is IReadOnlyDictionary<string, object?> decoded)
@@ -57,9 +65,17 @@ public class Request
 
     public string Body { get; private set; }
 
+    public byte[] RawBody { get; private set; }
+
     public string? Ip { get; private set; }
 
     public IReadOnlyDictionary<string, string> Cookies { get; private set; }
+
+    public IReadOnlyList<Upload> Uploads { get; private set; }
+
+    public string Scheme { get; private set; }
+
+    public bool IsSecure => Scheme == "https" || string.Equals(GetHeader("X-Forwarded-Proto"), "https", StringComparison.OrdinalIgnoreCase);
 
     public Route? Route { get; internal set; }
 
@@ -77,8 +93,14 @@ public class Request
             : $"{http.PathBase}{http.Path}{http.QueryString}";
 
         var isMultipart = http.HasFormContentType && http.ContentType!.Contains("multipart/", StringComparison.OrdinalIgnoreCase);
-        var post = isMultipart ? FromForm(await http.ReadFormAsync(context.RequestAborted)) : null;
-        var body = isMultipart ? "" : await new StreamReader(http.Body, Encoding.UTF8).ReadToEndAsync(context.RequestAborted);
+        var form = isMultipart ? await http.ReadFormAsync(context.RequestAborted) : null;
+        var post = form is null ? null : FromForm(form);
+        var uploads = form is null ? [] : await UploadsOf(form, context.RequestAborted);
+        using var bodyBytes = new MemoryStream();
+        if (!isMultipart)
+            await http.Body.CopyToAsync(bodyBytes, context.RequestAborted);
+        var rawBody = bodyBytes.ToArray();
+        var body = Encoding.UTF8.GetString(rawBody);
 
         var isFormEncoded = http.HasFormContentType && !isMultipart;
         if (isFormEncoded)
@@ -90,8 +112,11 @@ public class Request
             post: post,
             headers: http.Headers.ToDictionary(header => header.Key, header => header.Value.ToString()),
             body: body,
-            ip: context.Connection.RemoteIpAddress?.ToString(),
-            cookies: http.Cookies.ToDictionary(cookie => cookie.Key, cookie => cookie.Value));
+            ip: ToClientAddress(context.Connection.RemoteIpAddress),
+            cookies: http.Cookies.ToDictionary(cookie => cookie.Key, cookie => cookie.Value),
+            uploads: uploads,
+            scheme: http.Scheme,
+            rawBody: rawBody);
     }
 
     public static TRequest FromRequest<TRequest>(Request source) where TRequest : Request, new() =>
@@ -111,8 +136,11 @@ public class Request
         request.Post = source.Post;
         request.headers = source.headers;
         request.Body = source.Body;
+        request.RawBody = source.RawBody;
         request.Ip = source.Ip;
         request.Cookies = source.Cookies;
+        request.Uploads = source.Uploads;
+        request.Scheme = source.Scheme;
         request.Route = source.Route;
         request.SlugValues = source.SlugValues;
         return request;
@@ -125,6 +153,29 @@ public class Request
     }
 
     public string? GetHeader(string name, string? @default = null) => headers.GetValueOrDefault(name) ?? @default;
+
+    public Upload? GetUpload(string inputName) => Uploads.FirstOrDefault(upload => upload.InputName == inputName);
+
+    public IReadOnlyList<Upload> GetUploads(string inputName) => [.. Uploads.Where(upload => upload.InputName == inputName)];
+
+    public string? GetClientIp(RouterConfiguration? configuration = null)
+    {
+        configuration ??= RouterConfiguration.Resolve();
+
+        // Each proxy appends the address it received from: read from the right, only while a trusted proxy wrote the entry
+        var client = Ip;
+        foreach (var hop in (GetHeader("X-Forwarded-For") ?? "").Split(',').Reverse())
+        {
+            if (client is null || !configuration.IsTrustedProxy(client))
+                break;
+            if (!IPAddress.TryParse(hop.Trim(), out var address))
+                break;
+
+            client = ToClientAddress(address);
+        }
+
+        return client;
+    }
 
     public object? GetJson()
     {
@@ -198,11 +249,41 @@ public class Request
 
     object? GetValidatedInput() => GetValidatedSource() switch
     {
-        RequestSource.Merged => All(),
-        RequestSource.Body => IsJson && Body != "" ? GetJson() : Post,
-        RequestSource.RawBody => Body,
+        RequestSource.Merged => Merge(All(), GetShapedUploads()),
+        RequestSource.Body => GetBodyWithUploads(),
+        RequestSource.RawBody => GetRule() is UploadRule ? RawBody : Body,
         _ => throw new InvalidOperationException($"Unknown request source [{GetValidatedSource()}]"),
     };
+
+    object? GetBodyWithUploads()
+    {
+        var body = IsJson && Body != "" ? GetJson() : Post;
+        return body is IReadOnlyDictionary<string, object?> values ? Merge(values, GetShapedUploads()) : body;
+    }
+
+    IReadOnlyDictionary<string, object?> GetShapedUploads()
+    {
+        var rules = GetRule() is ObjectParam objectRule ? objectRule.Rules : new Dictionary<string, Rule>();
+        return Uploads
+            .GroupBy(upload => upload.InputName)
+            .ToDictionary(
+                group => group.Key,
+                group => rules.GetValueOrDefault(group.Key) is ArrayParam || group.Count() > 1 ? (object?)group.ToList() : group.First());
+    }
+
+    static async Task<IReadOnlyList<Upload>> UploadsOf(IFormCollection form, CancellationToken cancellation)
+    {
+        var uploads = new List<Upload>();
+
+        // A form sends its empty file inputs too: none of them is an upload
+        foreach (var file in form.Files.Where(file => file.Length > 0 || file.FileName != ""))
+            uploads.Add(await Upload.FromFormFile(file, cancellation: cancellation));
+
+        return uploads;
+    }
+
+    static string? ToClientAddress(IPAddress? address) =>
+        address is { IsIPv4MappedToIPv6: true } ? address.MapToIPv4().ToString() : address?.ToString();
 
     static string NormalizePath(string path)
     {

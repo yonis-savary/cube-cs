@@ -1,0 +1,152 @@
+using Cube.Data.Sql;
+using Cube.Env.Sessions;
+using Cube.Env.Sessions.Stores;
+using Cube.Security;
+using Cube.Security.Providers;
+using Cube.Tests.Data;
+
+namespace Cube.Tests.Security;
+
+public sealed class AuthenticationTests(TestDatabases databases) : IClassFixture<TestDatabases>
+{
+    static readonly PasswordAuthentication ByEmailOrLogin = new(typeof(Customer), ["email", "login"], "password");
+
+    Database Seed(string driver)
+    {
+        var database = databases.Get(driver);
+        Customer.CreateTable(database);
+        new Customer { Email = "ada@shop.test", Login = "ada", Password = Customer.PhpHashOfCorrectHorse, ApiToken = "ada-token" }.Save(database);
+        new Customer { Email = "bob@shop.test", Login = "bob", Password = Customer.PhpHashOfPepperSecretSaltedWithNaCl, Salt = "NaCl" }.Save(database);
+        new Customer { Email = "eve@shop.test", Login = "eve", Password = "" }.Save(database);
+        new Customer { Email = "mal@shop.test", Login = "mal", Password = "correct horse" }.Save(database);
+        return database;
+    }
+
+    static Authentication AuthenticationWith(IAuthenticationProvider provider, Session? session = null) =>
+        new(new AuthenticationConfiguration(provider), session ?? new Session(new SessionConfiguration(store: new MemorySessionStore())));
+
+    [Theory]
+    [MemberData(nameof(TestDatabases.Drivers), MemberType = typeof(TestDatabases))]
+    public void AttemptLogsAUserInWithAPhpHash(string driver)
+    {
+        var database = Seed(driver);
+        var authentication = AuthenticationWith(ByEmailOrLogin);
+
+        var logged = Database.WithInstance(database, () => authentication.Attempt("ada@shop.test", "correct horse"));
+
+        Assert.True(logged);
+        Assert.True(authentication.IsLogged());
+        Assert.Equal(1L, authentication.UserId());
+        var user = authentication.User<Customer>();
+        Assert.Equal(("ada", true), (user.Login, user.IsPersisted));
+        Assert.False(user.Data.ContainsKey("password"));
+    }
+
+    [Theory]
+    [InlineData("ada", "correct horse", true)]
+    [InlineData("ada", "wrong horse", false)]
+    [InlineData("ada", null, false)]
+    [InlineData("nobody", "correct horse", false)]
+    [InlineData("bob", "pepper-secret", true)]
+    [InlineData("bob", "pepper-secretNaCl", false)]
+    [InlineData("eve", "", false)]
+    [InlineData("mal", "correct horse", false)]
+    public void AttemptChecksTheCredentials(string login, string? password, bool expected)
+    {
+        var database = Seed(DatabaseDrivers.Sqlite);
+        var provider = new PasswordAuthentication(typeof(Customer), ["email", "login"], "password", "salt");
+        var authentication = AuthenticationWith(provider);
+
+        Assert.Equal(expected, Database.WithInstance(database, () => authentication.Attempt(login, password)));
+        Assert.Equal(expected, authentication.IsLogged());
+    }
+
+    [Fact]
+    public void AHashMadeByTheFrameworkIsVerified()
+    {
+        var database = Seed(DatabaseDrivers.Sqlite);
+        Database.WithInstance(database, () =>
+        {
+            var carl = new Customer { Email = "carl@shop.test", Login = "carl", Password = PasswordAuthentication.HashPassword("hunter2") }.Save();
+            var authentication = AuthenticationWith(ByEmailOrLogin);
+
+            Assert.True(authentication.Attempt("carl", "hunter2"));
+            Assert.Equal(carl.Id, authentication.UserId());
+        });
+    }
+
+    [Fact]
+    public void LoginRegeneratesTheSessionIdAndLogoutForgetsTheUser()
+    {
+        var database = Seed(DatabaseDrivers.Sqlite);
+        var session = new Session(new SessionConfiguration(store: new MemorySessionStore()));
+        var authentication = AuthenticationWith(ByEmailOrLogin, session);
+        var anonymousId = session.Id;
+
+        Database.WithInstance(database, () => Assert.True(authentication.LoginById(2L)));
+        var loggedId = session.Id;
+        authentication.Logout();
+
+        Assert.NotEqual(anonymousId, loggedId);
+        Assert.NotEqual(loggedId, session.Id);
+        Assert.False(authentication.IsLogged());
+        Assert.Null(authentication.UserId());
+        Assert.Throws<InvalidOperationException>(() => authentication.User());
+    }
+
+    [Fact]
+    public void TheLoggedUserIsReadBackFromAnotherRequest()
+    {
+        var database = Seed(DatabaseDrivers.Sqlite);
+        var configuration = new SessionConfiguration(store: new MemorySessionStore());
+        var first = new Session(configuration);
+        Database.WithInstance(database, () => AuthenticationWith(ByEmailOrLogin, first).Attempt("ada", "correct horse"));
+        var cookie = Assert.Single(first.SaveInto(Cube.Web.Http.Response.Ok()).Cookies);
+
+        var next = new Session(configuration, cookie.Value);
+        var user = AuthenticationWith(ByEmailOrLogin, next).User<Customer>();
+
+        Assert.Equal(("ada@shop.test", 1L), (user.Email, user.Id));
+        Assert.False(user.Data.ContainsKey("password"));
+    }
+
+    [Fact]
+    public void LoginByIdRefusesAnUnknownUser()
+    {
+        var database = Seed(DatabaseDrivers.Sqlite);
+        var authentication = AuthenticationWith(ByEmailOrLogin);
+
+        Assert.False(Database.WithInstance(database, () => authentication.LoginById(42L)));
+        Assert.False(authentication.IsLogged());
+    }
+
+    [Fact]
+    public void AProviderThatVerifiesNothingCannotAttempt()
+    {
+        var authentication = AuthenticationWith(new ModelAuthentication(typeof(Customer)));
+
+        var exception = Assert.Throws<InvalidOperationException>(() => authentication.Attempt("ada", "correct horse"));
+        Assert.Contains(nameof(IVerifiesCredentials), exception.Message);
+        Assert.Throws<InvalidOperationException>(() => authentication.AttemptBearerToken("ada-token"));
+    }
+
+    [Fact]
+    public void ABearerTokenAuthenticatesWithoutTouchingTheSession()
+    {
+        var database = Seed(DatabaseDrivers.Sqlite);
+        var session = new Session(new SessionConfiguration(store: new MemorySessionStore()));
+        var authentication = AuthenticationWith(new TokenAuthentication(), session);
+
+        Assert.True(Database.WithInstance(database, () => authentication.AttemptBearerToken("ada-token")));
+
+        Assert.Equal(1L, authentication.UserId());
+        Assert.False(authentication.User().Data.ContainsKey("api_token"));
+        Assert.Empty(session.SaveInto(Cube.Web.Http.Response.Ok()).Cookies);
+        Assert.False(Database.WithInstance(database, () => authentication.AttemptBearerToken("stolen")));
+        Assert.False(authentication.IsLogged());
+    }
+
+    [Fact]
+    public void ModelAuthenticationNeedsAModel() =>
+        Assert.Throws<ArgumentException>(() => new ModelAuthentication(typeof(string)));
+}

@@ -166,10 +166,10 @@ This is where the architecture simplifies the most. They run **inside the HTTP p
 
 ### 9. The rest to rewrite
 
-- **Application security**: sessions, CSRF, `Authentication`, `RememberMe`, uploads,
-  `StaticServer`. The POC uses nothing ASP.NET provides, so all of it is to rewrite.
-  - Password hashing has PBKDF2 in the standard library (`Rfc2898DeriveBytes.Pbkdf2`), but Argon2
-    would need a dependency.
+- **Application security**: sessions, CSRF, `Authentication`, uploads and `StaticServer` are done
+  (step 6); `RememberMe` remains (step 6b).
+  - Password hashing uses BCrypt.Net-Next: the standard library has PBKDF2, but not bcrypt, which
+    the hashes stored by Cube PHP need.
   - For `encrypt`/`decrypt`, `AesGcm` is in the standard library.
 - **Global helpers** (`Cube\env`, `debug`…): static classes, with `global using static` to keep
   calls short.
@@ -314,6 +314,9 @@ These come from reading the PHP source while porting step 4, not from running it
 | Logger | `Microsoft.Extensions.Logging` |
 | AI | Allowed, as long as tests are written and pass |
 | Language | Code and documentation in English |
+| Sessions | In memory by default, in the database with `DatabaseSessionStore` |
+| Password hashing | BCrypt.Net-Next, to keep verifying the hashes of Cube PHP |
+| CSRF | `SameSite=Lax` cookies and an `Origin` / `Sec-Fetch-Site` check, no token |
 
 ## Order
 
@@ -347,7 +350,15 @@ These come from reading the PHP source while porting step 4, not from running it
    (`<Assembly>.csproj`, its `RootNamespace`), or take `--directory` and `--namespace`. Left for
    their own steps: `cache:clear`, `cube:dispatch`, the queue, routine and websocket commands,
    `unix:serve`, `make:openapi`, the DTO commands and `models:to-types`.
-6. **Security**: sessions, authentication, CSRF, uploads, static files.
+6. **Security** — *done*: `Session` with `MemorySessionStore` (the default) and
+   `DatabaseSessionStore`, `Authentication` with `ModelAuthentication` and `PasswordAuthentication`
+   (BCrypt.Net-Next, which verifies Cube PHP's `$2y$` hashes), bearer tokens, the
+   `AuthenticationMiddleware<TSelf>` permission guard, `CrossOriginProtection` with `SameSite=Lax`
+   cookies against CSRF, `Upload` and `UploadRule`, `Response.File()`, `Route.File()`,
+   `StaticServer`, `AssetServer` and the trusted proxies, with their tests on the three engines.
+6b. **Security, the rest**: `Cache`, `Event` (and the authentication events), `RememberMe`,
+   `encrypt`/`decrypt` on `AesGcm`, rate limiting, single sign-on, `Storage` (and
+   `UserStorage`, the default directory of `Upload.Move()`), a Redis session store.
 7. **Websockets, queues, scheduler.**
 8. **Descriptor projections**: OpenAPI, TypeScript types, `ModelAPI`, DTOs.
 9. **Documentation**, then NuGet.

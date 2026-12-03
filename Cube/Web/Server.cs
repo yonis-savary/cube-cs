@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using Cube.Core;
+using Cube.Env;
 using Cube.Env.Logging;
+using Cube.Env.Sessions;
 using Cube.Web.Http;
 using Cube.Web.Routing;
 using Microsoft.AspNetCore.Builder;
@@ -28,6 +30,7 @@ public static class Server
     public static Task Handle(HttpContext context) => Scope.RunAsync(async () =>
     {
         var stopwatch = Stopwatch.StartNew();
+        using var temporaryFiles = Scope.Current.Provide(new TemporaryFiles());
         var response = await Respond(context);
         await response.WriteTo(context.Response, context.RequestAborted);
 
@@ -40,7 +43,9 @@ public static class Server
         try
         {
             var request = Scope.Current.Provide(await Request.FromHttpContext(context));
-            return await Router.Instance.Route(request);
+            var session = Scope.Current.Provide(Session.FromRequest(request));
+            var response = await Router.Instance.Route(request);
+            return session.SaveInto(response);
         }
         catch (Exception exception)
         {

@@ -5,12 +5,16 @@ using System.Text.RegularExpressions;
 using Cube.Core;
 using Cube.Core.Exceptions;
 using Cube.Data.Models;
+using Cube.Env.Logging;
 using Cube.Web.Http;
+using Microsoft.Extensions.Logging;
 
 namespace Cube.Web.Routing;
 
 public sealed partial class Route : IRouteElement
 {
+    public const string FileExtra = "route:file";
+
     public static readonly IReadOnlyDictionary<string, string> SlugFormats = new Dictionary<string, string>
     {
         ["int"] = @"\d+",
@@ -66,6 +70,19 @@ public sealed partial class Route : IRouteElement
 
     public static Route Options(string path, Delegate callback, IEnumerable<Type>? middlewares = null, IReadOnlyDictionary<string, object?>? extras = null) =>
         new(path, callback, ["OPTIONS"], middlewares, extras);
+
+    public static Route File(string path, string file, IEnumerable<Type>? middlewares = null, IReadOnlyDictionary<string, object?>? extras = null) =>
+        new(path, ServeFile, ["GET"], middlewares, new Dictionary<string, object?>(extras ?? new Dictionary<string, object?>()) { [FileExtra] = file });
+
+    static Response ServeFile(Request request)
+    {
+        var file = System.IO.Path.GetFullPath((string)request.Route!.Extras[FileExtra]!);
+        if (System.IO.File.Exists(file))
+            return Response.File(file);
+
+        Logger.Instance.LogError("Could not find file {File} to serve, answering 404", file);
+        return Response.NotFound();
+    }
 
     public bool AcceptsMethod(string method) => Methods.Count == 0 || Methods.Contains(method.ToUpperInvariant());
 
