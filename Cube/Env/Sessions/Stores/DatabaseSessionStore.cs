@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Cube.Data.Models;
 using Cube.Data.Sql;
 using Cube.Data.Sql.Migrations;
@@ -6,7 +7,8 @@ namespace Cube.Env.Sessions.Stores;
 
 public sealed class DatabaseSessionStore(string table = "__cube_session", Database? database = null, TimeSpan? lifetime = null) : ISessionStore
 {
-    volatile bool tableIsReady;
+    // Per database: one store serves every database the ambient instance points to, a tenant's or a test's
+    readonly ConditionalWeakTable<Database, object> readyDatabases = [];
 
     public string Table { get; } = table;
 
@@ -16,17 +18,18 @@ public sealed class DatabaseSessionStore(string table = "__cube_session", Databa
 
     public void CreateTableIfMissing()
     {
-        if (tableIsReady)
+        var current = Database;
+        if (readyDatabases.TryGetValue(current, out _))
             return;
 
-        if (Database.MissingTable(Table))
-            Plan.ForDatabase(Database).Create(Table, [
+        if (current.MissingTable(Table))
+            Plan.ForDatabase(current).Create(Table, [
                 ModelField.String("id", 128).PrimaryKey(),
                 ModelField.String("payload").NotNull(),
                 ModelField.Integer("updated_at").NotNull(),
             ]);
 
-        tableIsReady = true;
+        readyDatabases.AddOrUpdate(current, true);
     }
 
     public string? Read(string id)

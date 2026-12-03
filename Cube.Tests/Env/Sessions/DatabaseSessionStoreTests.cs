@@ -17,6 +17,20 @@ public sealed class DatabaseSessionStoreTests(TestDatabases databases) : IClassF
         Assert.True(database.HasTable("__cube_session"));
     }
 
+    [Fact]
+    public void CreatesItsTableInEachAmbientDatabase()
+    {
+        var store = new DatabaseSessionStore();
+        using var first = new Database();
+        using var second = new Database();
+
+        Database.WithInstance(first, () => store.Create("first", "{}"));
+        Database.WithInstance(second, () => store.Create("second", "{}"));
+
+        Assert.Equal("{}", Database.WithInstance(second, () => store.Read("second")));
+        Assert.Null(Database.WithInstance(first, () => store.Read("second")));
+    }
+
     [Theory]
     [MemberData(nameof(TestDatabases.Drivers), MemberType = typeof(TestDatabases))]
     public void ReadsWritesAndDestroysASession(string driver)
