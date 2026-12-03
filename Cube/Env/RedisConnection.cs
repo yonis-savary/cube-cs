@@ -27,6 +27,9 @@ public sealed class RedisConnection : IDisposable
 
     public IDatabase Database => connection.Value.GetDatabase();
 
+    public IEnumerable<RedisKey> Keys(string pattern) =>
+        connection.Value.GetServers().SelectMany(server => server.Keys(pattern: pattern));
+
     public void Dispose()
     {
         if (connection.IsValueCreated)
