@@ -1,7 +1,9 @@
 using Cube.Data.Sql;
 using Cube.Env.Sessions;
 using Cube.Env.Sessions.Stores;
+using Cube.Events;
 using Cube.Security;
+using Cube.Security.Events;
 using Cube.Security.Providers;
 using Cube.Tests.Data;
 
@@ -149,4 +151,27 @@ public sealed class AuthenticationTests(TestDatabases databases) : IClassFixture
     [Fact]
     public void ModelAuthenticationNeedsAModel() =>
         Assert.Throws<ArgumentException>(() => new ModelAuthentication(typeof(string)));
+
+    [Fact]
+    public void DispatchesTheAuthenticationEvents()
+    {
+        var database = Seed(DatabaseDrivers.Sqlite);
+        var events = new EventDispatcher();
+        var received = new List<string>();
+        events.On<FailedAuthentication>(failed => received.Add($"failed {failed.Identifier}"));
+        events.On<AuthenticatedUser>(authenticated => received.Add($"authenticated {authenticated.UserId}"));
+        events.On<LoggedInUser>(logged => received.Add($"logged in {((Customer)logged.User).Login}"));
+        events.On<LoggedOutUser>(logged => received.Add($"logged out {logged.UserId}"));
+        var authentication = new Authentication(new AuthenticationConfiguration(ByEmailOrLogin), new Session(new SessionConfiguration(store: new MemorySessionStore())), events);
+
+        Database.WithInstance(database, () =>
+        {
+            authentication.Attempt("ada", "wrong horse");
+            authentication.Attempt("ada", "correct horse");
+        });
+        authentication.Logout();
+        authentication.Logout();
+
+        Assert.Equal(["failed ada", "authenticated 1", "logged in ada", "logged out 1"], received);
+    }
 }

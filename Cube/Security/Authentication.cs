@@ -1,11 +1,14 @@
 using Cube.Core;
 using Cube.Data.Models;
 using Cube.Env.Sessions;
+using Cube.Events;
+using Cube.Security.Events;
 using Cube.Security.Providers;
 
 namespace Cube.Security;
 
-public sealed class Authentication(AuthenticationConfiguration configuration, Session? session = null) : Component<Authentication>
+public sealed class Authentication(AuthenticationConfiguration configuration, Session? session = null, EventDispatcher? events = null)
+    : Component<Authentication>
 {
     public const string SessionUserId = "session-user-id";
     public const string SessionUserData = "session-user-data";
@@ -14,6 +17,8 @@ public sealed class Authentication(AuthenticationConfiguration configuration, Se
     Model? bearerUser;
 
     public IAuthenticationProvider Provider { get; } = configuration.Provider;
+
+    EventDispatcher Events => events ?? EventDispatcher.Instance;
 
     SessionNamespace Storage => (session ?? Session.Instance).Namespace(typeof(Authentication).FullName!);
 
@@ -24,7 +29,10 @@ public sealed class Authentication(AuthenticationConfiguration configuration, Se
 
         ResetSession();
         if (verifier.Attempt(login, password) is not { } user)
+        {
+            new FailedAuthentication(login).Dispatch(Events);
             return false;
+        }
 
         Login(user);
         return true;
@@ -45,6 +53,9 @@ public sealed class Authentication(AuthenticationConfiguration configuration, Se
         Storage.Set(SessionUserClass, user.GetType().AssemblyQualifiedName);
         Storage.Set(SessionUserData, ToSessionData(user));
         Storage.Set(SessionUserId, user.GetId());
+
+        new AuthenticatedUser(user, user.GetId()).Dispatch(Events);
+        new LoggedInUser(user, user.GetId()).Dispatch(Events);
     }
 
     public bool LoginById(object id)
@@ -62,8 +73,12 @@ public sealed class Authentication(AuthenticationConfiguration configuration, Se
         if (!IsLogged())
             return;
 
+        var user = User();
+        var userId = UserId();
         ResetSession();
         (session ?? Session.Instance).RegenerateId();
+
+        new LoggedOutUser(user, userId).Dispatch(Events);
     }
 
     public bool IsLogged() => bearerUser is not null || Storage.Get(SessionUserData) is not null;
