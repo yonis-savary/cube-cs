@@ -48,16 +48,32 @@ public static class Server
 
     static async Task<Response> Respond(HttpContext context)
     {
+        Request request;
         try
         {
-            var request = Scope.Current.Provide(await Request.FromHttpContext(context));
+            request = await Request.FromHttpContext(context);
+        }
+        catch (Exception exception)
+        {
+            return Fail(context.Request.Method, context.Request.Path.Value, exception);
+        }
+
+        return await Respond(request);
+    }
+
+    // What a request gets from the web, without HTTP: the test harness answers through it too
+    public static async Task<Response> Respond(Request request, Router? router = null)
+    {
+        try
+        {
+            Scope.Current.Provide(request);
             var session = Scope.Current.Provide(Session.FromRequest(request));
-            var response = await Router.Instance.Route(request);
+            var response = await (router ?? Router.Instance).Route(request);
             return session.SaveInto(response);
         }
         catch (Exception exception)
         {
-            return Fail(context, exception);
+            return Fail(request.Method, request.Path, exception);
         }
     }
 
@@ -68,11 +84,11 @@ public static class Server
         await WebsocketRouter.Instance.Handle(context, request);
     }
 
-    static Response Fail(HttpContext context, Exception exception)
+    static Response Fail(string method, string? path, Exception exception)
     {
         try
         {
-            Logger.Instance.LogError(exception, "Unhandled exception on {Method} {Path}", context.Request.Method, context.Request.Path.Value);
+            Logger.Instance.LogError(exception, "Unhandled exception on {Method} {Path}", method, path);
             return Response.FromThrowable(exception);
         }
         catch (Exception)
