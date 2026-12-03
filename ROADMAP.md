@@ -18,9 +18,6 @@ What is left to build in cube-cs, features first, then tests.
 
 ## Tests
 
-- **A sample application tested in-process**: a `Cube.IntegrationApp` project (controllers, models,
-  migrations, queues, schedules, channels), driven by a test project through the router and
-  `Cube.Testing`. It checks discovery and behaviour end to end, and runs with `make test`.
 - **An installation test**: copy an application skeleton referencing the framework into a
   temporary directory, then run `dotnet build`, `./App migrate:migrate`, `./App models:generate`
   and `./App web:serve` answered over HTTP. Slower, so in its own target (`make test-install`).

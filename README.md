@@ -1672,6 +1672,13 @@ assertion to chain. A wrong status fails with the body, which usually tells why.
 - Test routing through `new Router(new RouterConfiguration(loadControllers: false))` and
   `router.Route(new Request(...))`: no HTTP server is needed. `Server.Handle()` takes a
   `DefaultHttpContext`.
+- `Cube.IntegrationApp` is a small shop (customers, products, purchases) using every discovered
+  part of the framework: controllers, a configuration source, migrations, generated models, a
+  middleware, requests, an event listener, a queue, a schedule and a channel.
+  `Cube.IntegrationApp.Tests` drives it through `Cube.Testing`, end to end. A change to a feature
+  an application relies on should show there too. Its `Models/*.g.cs` are those `models:generate`
+  writes from its migrations, and a test fails when they drift apart: after changing a migration,
+  run `dotnet run --project Cube.IntegrationApp -- migrate:migrate` from an empty directory.
 - Database tests take the `TestDatabases` class fixture: `databases.Get(driver)` answers a database
   of its own with a fresh schema, created under a random name and dropped after the class. Theories
   over `TestDatabases.Drivers` run on the three engines, and skip MySQL and Postgres in

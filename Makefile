@@ -13,7 +13,7 @@ DOTNET_WITH_SERVICES ?= $(DOCKER_DOTNET) --network host \
 	-e CUBE_TEST_MYSQL_PORT -e CUBE_TEST_POSTGRES_PORT -e CUBE_TEST_REDIS_PORT -e CUBE_TEST_DATABASE_PASSWORD \
 	mcr.microsoft.com/dotnet/sdk:10.0 dotnet
 
-TEST_ARGUMENTS = test --solution Cube.slnx $(if $(filter),--filter-class '*$(filter)*')
+TEST_ARGUMENTS = test --solution Cube.slnx $(if $(filter),--filter-class '*$(filter)*' --ignore-exit-code 8)
 
 build:
 	$(DOTNET) build Cube.slnx
@@ -31,6 +31,6 @@ services-down:
 	$(COMPOSE) down
 
 clean:
-	rm -rf Cube/bin Cube/obj Cube.Testing/bin Cube.Testing/obj Cube.Tests/bin Cube.Tests/obj
+	rm -rf Cube/bin Cube/obj Cube.IntegrationApp/bin Cube.IntegrationApp/obj Cube.IntegrationApp.Tests/bin Cube.IntegrationApp.Tests/obj Cube.Testing/bin Cube.Testing/obj Cube.Tests/bin Cube.Tests/obj
 
 .PHONY: build test test-unit services services-down clean
