@@ -1,0 +1,276 @@
+using System.Text.Json.Nodes;
+using Cube.Cli;
+using Cube.Cli.Commands.Make;
+using Cube.Data.Models;
+using Cube.Tests.Data.Models;
+using Cube.Web.Http;
+using Cube.Web.Http.Rules;
+using Cube.Web.OpenApi;
+using Cube.Web.OpenApi.Attributes;
+using Cube.Web.OpenApi.Security;
+using Cube.Web.Routing;
+
+namespace Cube.Tests.Web.OpenApi;
+
+public sealed class StoreProductRequest : Request
+{
+    public override Rule GetRules() => Param.Object(new()
+    {
+        ["name"] = Param.String(),
+        ["price"] = Param.Float(nullable: true).Optional(),
+    });
+}
+
+public sealed class ProductSearchRequest : Request
+{
+    public override Rule GetRules() => Param.Object(new()
+    {
+        ["query"] = Param.String(),
+        ["page"] = Param.Integer().Optional(),
+    });
+}
+
+[OptionalKeys("label")]
+[NullableKeys("agency")]
+public sealed class CatalogProductResource : ModelResource<Product>
+{
+    public override object ToOutput(Product product) => new
+    {
+        id = product.Id,
+        label = product.Name,
+        agency = product.Agency.Load()?.Name,
+    };
+}
+
+[NullableKeys("country")]
+public sealed class MisdeclaredProductResource : ModelResource<Product>
+{
+    public override object ToOutput(Product product) => new { id = product.Id };
+}
+
+public sealed record ProductStock(int Quantity, string? Warehouse, DateOnly CountedOn);
+
+[RawResponse(Status = StatusCode.Unauthorized, Description = "Not logged in", Json = """{"error":"unauthorized"}""")]
+public class CatalogEndpoints
+{
+    [Endpoint("Show a product")]
+    public Product? Show(Request request, Product product) => product;
+
+    public void Destroy(Request request, Product product)
+    {
+    }
+
+    public IReadOnlyList<Product> Search(ProductSearchRequest request) => [];
+
+    [Endpoint("Store a product", OperationId = "storeProduct")]
+    [ModelResponse(typeof(Product), Status = StatusCode.Created, With = ["agency"])]
+    public Response Store(StoreProductRequest request) => Response.Created();
+
+    [ResourceResponse(typeof(CatalogProductResource))]
+    public Response Present(Request request, int id) => new();
+
+    [RawResponse(Status = StatusCode.Unauthorized, Description = "Token expired", Json = """{"error":"expired"}""")]
+    public ProductStock Stock(Request request, string code) => new(0, null, DateOnly.MinValue);
+
+    [RawBody("text/csv")]
+    public void Import(Request request)
+    {
+    }
+
+    [Hidden]
+    public void Internal(Request request)
+    {
+    }
+}
+
+public sealed class OpenApiGeneratorTests
+{
+    readonly CatalogEndpoints endpoints = new();
+
+    static JsonObject Generate(IEnumerable<Route> routes, List<string>? log = null, IOpenApiSecurityScheme? scheme = null) =>
+        new OpenApiGenerator(new OpenApiConfiguration(Path.Combine(Path.GetTempPath(), "openapi.json"), "Catalog", "1.2.0", scheme)).Generate(routes, line => log?.Add(line));
+
+    [Fact]
+    public void DescribesARouteReceivingAModelSlug()
+    {
+        var document = Generate([Route.Get("/products/{int:product}", endpoints.Show)]);
+
+        var operation = document["paths"]!["/products/{product}"]!["get"]!;
+        Assert.Equal("3.1.0", document["openapi"]!.GetValue<string>());
+        Assert.Equal("Catalog", document["info"]!["title"]!.GetValue<string>());
+        Assert.Equal("showAProduct", operation["operationId"]!.GetValue<string>());
+        Assert.Equal("integer", operation["parameters"]![0]!["schema"]!["type"]!.GetValue<string>());
+        Assert.Equal("#/components/schemas/Product", operation["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["$ref"]!.GetValue<string>());
+        Assert.Equal("No content", operation["responses"]!["204"]!["description"]!.GetValue<string>());
+        Assert.Equal("No item matches the given slug", operation["responses"]!["404"]!["description"]!.GetValue<string>());
+        Assert.Equal("Not logged in", operation["responses"]!["401"]!["description"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void DescribesEveryModelItReaches()
+    {
+        var schemas = Generate([Route.Get("/products/{product}", endpoints.Show)])["components"]!["schemas"]!;
+
+        var product = schemas["Product"]!;
+        Assert.Equal(new[] { "string", "null" }, product["properties"]!["price"]!["type"]!.AsArray().Select(type => type!.GetValue<string>()));
+        Assert.Equal("#/components/schemas/Agency", product["properties"]!["agency"]!["oneOf"]![0]!["$ref"]!.GetValue<string>());
+        Assert.Equal("array", schemas["Agency"]!["properties"]!["products"]!["type"]!.GetValue<string>());
+        Assert.NotNull(product["example"]!["name"]);
+        Assert.Equal(product["example"]!.ToJsonString(), Generate([Route.Get("/products/{product}", endpoints.Show)])["components"]!["schemas"]!["Product"]!["example"]!.ToJsonString());
+    }
+
+    [Fact]
+    public void AnUntypedSlugTakesTheSchemaOfItsParameter()
+    {
+        var parameters = Generate([Route.Get("/products/{product}", endpoints.Show), Route.Get("/stocks/{code}", endpoints.Stock)])["paths"]!;
+
+        Assert.Equal("integer", parameters["/products/{product}"]!["get"]!["parameters"]![0]!["schema"]!["type"]!.GetValue<string>());
+        Assert.Equal("string", parameters["/stocks/{code}"]!["get"]!["parameters"]![0]!["schema"]!["type"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void AVoidMethodAnswersNoContent()
+    {
+        var responses = Generate([Route.Delete("/products/{product}", endpoints.Destroy)])["paths"]!["/products/{product}"]!["delete"]!["responses"]!;
+
+        Assert.Equal("No content", responses["204"]!["description"]!.GetValue<string>());
+        Assert.Null(responses["200"]);
+    }
+
+    [Fact]
+    public void ABodyRouteDescribesItsRulesAndTheirErrors()
+    {
+        var document = Generate([Route.Post("/products", endpoints.Store)]);
+
+        var operation = document["paths"]!["/products"]!["post"]!;
+        var body = operation["requestBody"]!["content"]!["application/json"]!["schema"]!;
+        Assert.Equal("storeProduct", operation["operationId"]!.GetValue<string>());
+        Assert.Null(operation["parameters"]);
+        Assert.Equal(new[] { "name" }, body["required"]!.AsArray().Select(key => key!.GetValue<string>()));
+        Assert.Equal(new[] { "number", "null" }, body["properties"]!["price"]!["type"]!.AsArray().Select(type => type!.GetValue<string>()));
+        Assert.Equal("#/components/schemas/ValidationErrors", operation["responses"]!["422"]!["content"]!["application/json"]!["schema"]!["$ref"]!.GetValue<string>());
+        Assert.NotNull(document["components"]!["schemas"]!["ValidationErrors"]!["anyOf"]);
+    }
+
+    [Fact]
+    public void AModelResponseCanCarryItsLoadedRelations()
+    {
+        var created = Generate([Route.Post("/products", endpoints.Store)])["paths"]!["/products"]!["post"]!["responses"]!["201"]!["content"]!["application/json"]!["schema"]!;
+
+        Assert.Equal("#/components/schemas/Product", created["allOf"]![0]!["$ref"]!.GetValue<string>());
+        Assert.Equal("agency", created["allOf"]![1]!["required"]![0]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void AReadRouteGivesItsRulesAsQueryParameters()
+    {
+        var operation = Generate([Route.Get("/products", endpoints.Search)])["paths"]!["/products"]!["get"]!;
+
+        var parameters = operation["parameters"]!.AsArray();
+        Assert.Equal(new[] { "query", "page" }, parameters.Select(parameter => parameter!["name"]!.GetValue<string>()));
+        Assert.Equal(new[] { true, false }, parameters.Select(parameter => parameter!["required"]!.GetValue<bool>()));
+        Assert.Null(operation["requestBody"]);
+        Assert.Equal("array", operation["responses"]!["200"]!["content"]!["application/json"]!["schema"]!["type"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void AResourceResponseIsDescribedFromItsExample()
+    {
+        var content = Generate([Route.Get("/catalog/{id}", endpoints.Present)])["paths"]!["/catalog/{id}"]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!;
+
+        var schema = content["schema"]!;
+        Assert.Equal(new[] { "id", "agency" }, schema["required"]!.AsArray().Select(key => key!.GetValue<string>()));
+        Assert.Equal("string", schema["properties"]!["label"]!["type"]!.GetValue<string>());
+        Assert.NotNull(content["example"]!["label"]);
+    }
+
+    [Fact]
+    public void AResourceCannotDeclareAKeyItDoesNotAnswer()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            new SchemaBuilder().Resource(typeof(MisdeclaredProductResource), []));
+
+        Assert.Contains("country", exception.Message);
+    }
+
+    [Fact]
+    public void ARecordIsDescribedByReflection()
+    {
+        var schema = Generate([Route.Get("/stocks/{code}", endpoints.Stock)])["paths"]!["/stocks/{code}"]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!;
+
+        Assert.Equal(new[] { "Quantity", "CountedOn" }, schema["required"]!.AsArray().Select(key => key!.GetValue<string>()));
+        Assert.Equal(new[] { "string", "null" }, schema["properties"]!["Warehouse"]!["type"]!.AsArray().Select(type => type!.GetValue<string>()));
+        Assert.Equal("date", schema["properties"]!["CountedOn"]!["format"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void AMethodResponseReplacesTheOneItsClassDeclares()
+    {
+        var responses = Generate([Route.Get("/stocks/{code}", endpoints.Stock)])["paths"]!["/stocks/{code}"]!["get"]!["responses"]!;
+
+        Assert.Equal("Token expired", responses["401"]!["description"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void ARawBodyIsBinary()
+    {
+        var body = Generate([Route.Post("/imports", endpoints.Import)])["paths"]!["/imports"]!["post"]!["requestBody"]!;
+
+        Assert.Equal("binary", body["content"]!["text/csv"]!["schema"]!["format"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void IgnoresWhatItCannotDocument()
+    {
+        var log = new List<string>();
+        var document = Generate(
+        [
+            Route.Get("/internal", endpoints.Internal),
+            Route.Get("/ping", (Request request) => "pong"),
+            Route.Any("/stocks/{code}", endpoints.Stock),
+            Route.File("/robots.txt", "robots.txt"),
+        ], log);
+
+        Assert.Empty(document["paths"]!.AsObject());
+        Assert.Contains("Ignored hidden route: /internal", log);
+        Assert.Contains("Ignored lambda (without [Endpoint]) route: /ping", log);
+        Assert.Contains(log, line => line.StartsWith("Ignored any-method", StringComparison.Ordinal));
+        Assert.Contains("Ignored hidden route: /robots.txt", log);
+    }
+
+    [Fact]
+    public void RefusesTwoOperationsWithTheSameId()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            Generate([Route.Get("/products/{product}", endpoints.Show), Route.Get("/items/{product}", endpoints.Show)]));
+
+        Assert.Contains("showAProduct", exception.Message);
+    }
+
+    [Fact]
+    public void DeclaresItsSecurityScheme()
+    {
+        var document = Generate([Route.Get("/products/{product}", endpoints.Show)], scheme: new BearerToken());
+
+        Assert.Equal("bearer", document["components"]!["securitySchemes"]!["BearerAuth"]!["scheme"]!.GetValue<string>());
+        Assert.NotNull(document["security"]![0]!["BearerAuth"]);
+    }
+
+    [Fact]
+    public void MakeOpenapiWritesTheConfiguredFile()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"cube-openapi-{Guid.NewGuid():N}", "openapi.json");
+        var router = new Router(new RouterConfiguration(loadControllers: false));
+        router.AddRoutes(Route.Get("/products/{product}", endpoints.Show));
+
+        try
+        {
+            Assert.Equal(0, new Openapi(new OpenApiConfiguration(file), router).Execute(new Args()));
+            Assert.NotNull(JsonNode.Parse(File.ReadAllText(file))!["paths"]!["/products/{product}"]);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(file)!, true);
+        }
+    }
+}

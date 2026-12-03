@@ -9,7 +9,7 @@ namespace Cube.Web.Http;
 
 public sealed partial class Response
 {
-    static readonly JsonSerializerOptions JsonOptions = new() { Converters = { new ModelJsonConverter() } };
+    internal static readonly JsonSerializerOptions JsonOptions = new() { Converters = { new ModelJsonConverter() } };
 
     readonly Dictionary<string, string> headers = new(StringComparer.OrdinalIgnoreCase);
     readonly List<ResponseCookie> cookies = [];

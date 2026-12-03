@@ -7,6 +7,7 @@ using Cube.Core.Exceptions;
 using Cube.Data.Models;
 using Cube.Env.Logging;
 using Cube.Web.Http;
+using Cube.Web.OpenApi.Attributes;
 using Microsoft.Extensions.Logging;
 
 namespace Cube.Web.Routing;
@@ -74,6 +75,7 @@ public sealed partial class Route : IRouteElement
     public static Route File(string path, string file, IEnumerable<Type>? middlewares = null, IReadOnlyDictionary<string, object?>? extras = null) =>
         new(path, ServeFile, ["GET"], middlewares, new Dictionary<string, object?>(extras ?? new Dictionary<string, object?>()) { [FileExtra] = file });
 
+    [Hidden]
     static Response ServeFile(Request request)
     {
         var file = System.IO.Path.GetFullPath((string)request.Route!.Extras[FileExtra]!);

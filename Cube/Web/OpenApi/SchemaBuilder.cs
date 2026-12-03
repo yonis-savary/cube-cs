@@ -1,0 +1,405 @@
+using System.Collections;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Cube.Core;
+using Cube.Data.Models;
+using Cube.Data.Sql;
+using Cube.Web.Http.Rules;
+using Cube.Web.OpenApi.Attributes;
+using Cube.Web.Routing;
+
+namespace Cube.Web.OpenApi;
+
+internal sealed class SchemaBuilder
+{
+    public const string ValidationErrors = "ValidationErrors";
+
+    readonly List<Type> usedModels = [];
+    readonly Dictionary<string, JsonObject> sharedSchemas = [];
+    readonly NullabilityInfoContext nullability = new();
+    readonly HashSet<Type> typesInProgress = [];
+
+    public static JsonObject ArrayOf(JsonNode items) => new() { ["type"] = "array", ["items"] = items };
+
+    public static JsonObject RefTo(string schemaName) => new() { ["$ref"] = $"#/components/schemas/{schemaName}" };
+
+    public JsonObject ModelRef(Type modelType)
+    {
+        if (!usedModels.Contains(modelType))
+            usedModels.Add(modelType);
+
+        return RefTo(modelType.Name);
+    }
+
+    public JsonObject SharedRef(string name, JsonObject schema)
+    {
+        sharedSchemas.TryAdd(name, schema);
+        return RefTo(name);
+    }
+
+    public JsonObject ValidationErrorsRef() => SharedRef(ValidationErrors, new JsonObject
+    {
+        ["anyOf"] = new JsonArray(
+            ArrayOf(new JsonObject { ["type"] = "string" }),
+            new JsonObject { ["type"] = "object", ["additionalProperties"] = RefTo(ValidationErrors) }),
+    });
+
+    public JsonObject ToComponentSchemas()
+    {
+        var schemas = new JsonObject();
+        foreach (var (name, schema) in sharedSchemas)
+            schemas[name] = schema.DeepClone();
+
+        // A model schema can reference models not seen yet: the list grows while it is read
+        for (var index = 0; index < usedModels.Count; index++)
+            schemas[usedModels[index].Name] = ModelSchema(usedModels[index]);
+
+        return schemas;
+    }
+
+    public JsonObject FromRule(Rule rule)
+    {
+        var schema = rule switch
+        {
+            ObjectParam objectRule => FromObjectRule(objectRule),
+            ArrayParam arrayRule => ArrayOf(FromRule(arrayRule.ChildRule)),
+            AnyKeyObjectParam anyKeyRule => new JsonObject { ["type"] = "object", ["additionalProperties"] = FromRule(anyKeyRule.ValueRule) },
+            _ => FromValueRule(rule),
+        };
+
+        return rule.IsNullable ? Nullable(schema) : schema;
+    }
+
+    public static JsonObject FromSlugType(string slugType) => slugType switch
+    {
+        "int" => new JsonObject { ["type"] = "integer" },
+        "float" => new JsonObject { ["type"] = "number", ["format"] = "float" },
+        "any" => [],
+        "date" => new JsonObject { ["type"] = "string", ["format"] = "date" },
+        "uuid" => new JsonObject { ["type"] = "string", ["format"] = "uuid" },
+        "time" or "datetime" or "hex" => new JsonObject { ["type"] = "string", ["pattern"] = Route.SlugFormats[slugType] },
+        _ => new JsonObject { ["type"] = "string", ["pattern"] = slugType },
+    };
+
+    public JsonObject ModelKey(Type modelType)
+    {
+        var prototype = Model.Instanciate(modelType);
+        return prototype.GetPrimaryKey() is { } primaryKey && prototype.GetFields().TryGetValue(primaryKey, out var field)
+            ? FromRule(field.ToRule(false))
+            : [];
+    }
+
+    public JsonObject FromType(Type type) => FromType(type, isNullable: false);
+
+    public JsonObject FromType(ParameterInfo parameter) => FromType(parameter.ParameterType, nullability.Create(parameter).ReadState == NullabilityState.Nullable);
+
+    public JsonObject FromType(Type type, bool isNullable)
+    {
+        if (System.Nullable.GetUnderlyingType(type) is { } underlying)
+            return Nullable(FromType(underlying, false));
+
+        var schema = FromNonNullableType(type);
+        return isNullable ? Nullable(schema) : schema;
+    }
+
+    public JsonObject FromData(JsonNode? data) => data switch
+    {
+        JsonObject values => new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject(values.Select(value => KeyValuePair.Create(value.Key, (JsonNode?)FromData(value.Value)))),
+        },
+        JsonArray { Count: 0 } => new JsonObject { ["type"] = "array" },
+        JsonArray values => ArrayOf(FromData(values[0])),
+        JsonValue value => value.GetValueKind() switch
+        {
+            JsonValueKind.String => new JsonObject { ["type"] = "string" },
+            JsonValueKind.True or JsonValueKind.False => new JsonObject { ["type"] = "boolean" },
+            JsonValueKind.Number when value.TryGetValue<long>(out _) => new JsonObject { ["type"] = "integer" },
+            JsonValueKind.Number => new JsonObject { ["type"] = "number", ["format"] = "float" },
+            _ => [],
+        },
+        _ => [],
+    };
+
+    public JsonObject LoadedModel(Type modelType, IReadOnlyList<string> relations)
+    {
+        var reference = ModelRef(modelType);
+        return relations.Count == 0
+            ? reference
+            : new JsonObject { ["allOf"] = new JsonArray(reference, LoadedRelations(modelType, RelationTree.From(relations))) };
+    }
+
+    public (JsonObject Schema, JsonNode? Example) Resource(Type resourceType, IReadOnlyList<string> relations)
+    {
+        if (!typeof(ModelResource).IsAssignableFrom(resourceType))
+            throw new ArgumentException($"[{resourceType.FullName}] is not a resource: expected a class extending ModelResource<TModel>", nameof(resourceType));
+
+        var resource = (ModelResource)Injector.Instance.Instanciate(resourceType);
+        var model = ModelFactory.For(resource.ModelType)
+            .CopyWith(ModelFactory.SeedOf(resource.ModelType.FullName!), RelationTree.From(relations))
+            .MakeModel(null);
+
+        // A resource may load relations: on an empty database in dry-run mode, the example never reads a real row
+        var exampleDatabase = new Database();
+        var output = exampleDatabase.DryRun(() => Database.WithInstance(exampleDatabase, () => resource.OutputOf(model)));
+        var example = JsonSerializer.SerializeToNode(output, Http.Response.JsonOptions);
+
+        var nullableKeys = resourceType.GetCustomAttribute<NullableKeysAttribute>()?.Keys ?? [];
+        var optionalKeys = resourceType.GetCustomAttribute<OptionalKeysAttribute>()?.Keys ?? [];
+        var schema = FromData(example);
+
+        var knownPaths = PathsOf(schema, "").ToHashSet();
+        var unknownKey = nullableKeys.Concat(optionalKeys).FirstOrDefault(key => !knownPaths.Contains(key));
+        if (unknownKey is not null)
+            throw new InvalidOperationException($"[{resourceType.Name}] declares the key [{unknownKey}], which is not in what its ToOutput() answers");
+
+        return (WithDeclaredKeys(schema, nullableKeys, optionalKeys, ""), example);
+    }
+
+    JsonObject ModelSchema(Type modelType)
+    {
+        var prototype = Model.Instanciate(modelType);
+        var properties = new JsonObject();
+        foreach (var field in prototype.GetFields().Values)
+            properties[field.Name] = FromRule(field.ToRule());
+
+        var required = new JsonArray([.. prototype.GetFields().Keys.Select(key => (JsonNode?)key)]);
+        foreach (var relation in prototype.GetRelations())
+        {
+            var target = ModelRef(relation.TargetType);
+            properties[relation.Name] = relation.HoldsMany
+                ? ArrayOf(target)
+                : new JsonObject { ["oneOf"] = new JsonArray(target, new JsonObject { ["type"] = "null" }) };
+        }
+
+        var example = ModelFactory.For(modelType).CopyWith(ModelFactory.SeedOf(modelType.FullName!), RelationTree.From([])).MakeModel(null);
+        return new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = properties,
+            ["required"] = required,
+            ["example"] = JsonSerializer.SerializeToNode(example.DataToDictionary(), Http.Response.JsonOptions),
+        };
+    }
+
+    static JsonObject LoadedRelations(Type modelType, RelationTree tree)
+    {
+        var prototype = Model.Instanciate(modelType);
+        var schema = new JsonObject { ["required"] = new JsonArray([.. tree.Children.Keys.Select(key => (JsonNode?)key)]) };
+        var properties = new JsonObject();
+        foreach (var (name, subtree) in tree.Children)
+        {
+            if (subtree.Children.Count == 0)
+                continue;
+
+            var relation = prototype.GetRelation(name);
+            var loaded = LoadedRelations(relation.TargetType, subtree);
+            properties[name] = relation.HoldsMany ? new JsonObject { ["items"] = loaded } : loaded;
+        }
+
+        if (properties.Count > 0)
+            schema["properties"] = properties;
+
+        return schema;
+    }
+
+    JsonObject FromObjectRule(ObjectParam rule)
+    {
+        var properties = new JsonObject();
+        var required = new JsonArray();
+        foreach (var (key, child) in rule.Rules)
+        {
+            properties[key] = FromRule(child);
+            if (!child.IsOptional)
+                required.Add(key);
+        }
+
+        var schema = new JsonObject { ["type"] = "object", ["properties"] = properties };
+        if (required.Count > 0)
+            schema["required"] = required;
+
+        return schema;
+    }
+
+    JsonObject FromValueRule(Rule rule)
+    {
+        var metadata = rule.Metadata;
+        var schema = metadata.GetValueOrDefault(Rule.MetaType) is string type ? FromValueType(type, metadata) : [];
+
+        if (metadata.GetValueOrDefault(Rule.MetaEnum) is IEnumerable values and not string)
+            schema["enum"] = new JsonArray([.. values.Cast<object?>().Select(value => JsonSerializer.SerializeToNode(value))]);
+        if (metadata.GetValueOrDefault(Rule.MetaFormat) is string format)
+            schema["format"] = format;
+
+        // OpenAPI only bounds numbers: a range on a date or a string has no standard keyword
+        var isNumber = schema["type"]?.GetValue<string>() is "number" or "integer";
+        if (!isNumber)
+            return schema;
+
+        if (metadata.GetValueOrDefault(Rule.MetaMin) is { } minimum)
+            schema["minimum"] = JsonSerializer.SerializeToNode(minimum);
+        if (metadata.GetValueOrDefault(Rule.MetaMax) is { } maximum)
+            schema["maximum"] = JsonSerializer.SerializeToNode(maximum);
+
+        return schema;
+    }
+
+    JsonObject FromValueType(string type, IReadOnlyDictionary<string, object?> metadata) => type switch
+    {
+        "model" => ModelKey((Type)metadata[Rule.MetaModel]!),
+        "integer" => new JsonObject { ["type"] = "integer" },
+        "float" => new JsonObject { ["type"] = "number", ["format"] = "float" },
+        "string" => new JsonObject { ["type"] = "string" },
+        "email" => new JsonObject { ["type"] = "string", ["format"] = "email" },
+        "boolean" => new JsonObject { ["type"] = "boolean" },
+        "date" => new JsonObject { ["type"] = "string", ["format"] = "date" },
+        "time" => new JsonObject { ["type"] = "string", ["pattern"] = Route.SlugFormats["time"] },
+        "date-time" => new JsonObject
+        {
+            ["type"] = "string",
+            ["anyOf"] = new JsonArray(new JsonObject { ["pattern"] = Route.SlugFormats["datetime"] }, new JsonObject { ["format"] = "date-time" }),
+        },
+        "hex" => new JsonObject { ["type"] = "string", ["pattern"] = Route.SlugFormats["hex"] },
+        "uuid" => new JsonObject { ["type"] = "string", ["format"] = "uuid" },
+        "base64" => new JsonObject { ["type"] = "string", ["contentEncoding"] = "base64" },
+        _ => [],
+    };
+
+    JsonObject FromNonNullableType(Type type)
+    {
+        if (typeof(Model).IsAssignableFrom(type))
+            return ModelRef(type);
+        if (ScalarSchemaOf(type) is { } scalar)
+            return scalar;
+        if (DictionaryValueTypeOf(type) is { } valueType)
+            return new JsonObject { ["type"] = "object", ["additionalProperties"] = FromType(valueType) };
+        if (ItemTypeOf(type) is { } itemType)
+            return ArrayOf(FromType(itemType));
+        if (type == typeof(object) || type == typeof(JsonElement) || typeof(JsonNode).IsAssignableFrom(type))
+            return [];
+
+        return FromObjectType(type);
+    }
+
+    JsonObject FromObjectType(Type type)
+    {
+        // A type reached again while describing itself is left open rather than described forever
+        if (!typesInProgress.Add(type))
+            return [];
+
+        try
+        {
+            var properties = new JsonObject();
+            var required = new JsonArray();
+            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(property => property.GetIndexParameters().Length == 0))
+            {
+                if (property.IsDefined(typeof(JsonIgnoreAttribute)))
+                    continue;
+
+                var name = property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? property.Name;
+                var isNullable = nullability.Create(property).ReadState == NullabilityState.Nullable;
+                properties[name] = FromType(property.PropertyType, isNullable);
+                if (!isNullable && System.Nullable.GetUnderlyingType(property.PropertyType) is null)
+                    required.Add(name);
+            }
+
+            var schema = new JsonObject { ["type"] = "object", ["properties"] = properties };
+            if (required.Count > 0)
+                schema["required"] = required;
+
+            return schema;
+        }
+        finally
+        {
+            typesInProgress.Remove(type);
+        }
+    }
+
+    static JsonObject? ScalarSchemaOf(Type type)
+    {
+        if (type.IsEnum)
+            return new JsonObject { ["type"] = "integer" };
+
+        return Type.GetTypeCode(type) switch
+        {
+            TypeCode.String or TypeCode.Char => new JsonObject { ["type"] = "string" },
+            TypeCode.Boolean => new JsonObject { ["type"] = "boolean" },
+            TypeCode.Byte or TypeCode.SByte or TypeCode.Int16 or TypeCode.UInt16 or TypeCode.Int32 or TypeCode.UInt32 or TypeCode.Int64 or TypeCode.UInt64 =>
+                new JsonObject { ["type"] = "integer" },
+            TypeCode.Single or TypeCode.Double or TypeCode.Decimal => new JsonObject { ["type"] = "number" },
+            TypeCode.DateTime => new JsonObject { ["type"] = "string", ["format"] = "date-time" },
+            _ when type == typeof(DateTimeOffset) => new JsonObject { ["type"] = "string", ["format"] = "date-time" },
+            _ when type == typeof(DateOnly) => new JsonObject { ["type"] = "string", ["format"] = "date" },
+            _ when type == typeof(TimeOnly) => new JsonObject { ["type"] = "string", ["format"] = "time" },
+            _ when type == typeof(Guid) => new JsonObject { ["type"] = "string", ["format"] = "uuid" },
+            _ => null,
+        };
+    }
+
+    static Type? DictionaryValueTypeOf(Type type)
+    {
+        var dictionary = GenericInterfaceOf(type, typeof(IDictionary<,>)) ?? GenericInterfaceOf(type, typeof(IReadOnlyDictionary<,>));
+        return dictionary?.GenericTypeArguments[0] == typeof(string) ? dictionary.GenericTypeArguments[1] : null;
+    }
+
+    static Type? ItemTypeOf(Type type) => GenericInterfaceOf(type, typeof(IEnumerable<>))?.GenericTypeArguments[0];
+
+    static Type? GenericInterfaceOf(Type type, Type genericInterface)
+    {
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == genericInterface)
+            return type;
+
+        return type.GetInterfaces().FirstOrDefault(candidate => candidate.IsGenericType && candidate.GetGenericTypeDefinition() == genericInterface);
+    }
+
+    static JsonObject Nullable(JsonObject schema)
+    {
+        if (schema["type"] is not JsonValue type)
+            return schema;
+
+        schema["type"] = new JsonArray(type.GetValue<string>(), "null");
+        if (schema["enum"] is JsonArray values)
+            values.Add(null);
+
+        return schema;
+    }
+
+    static IEnumerable<string> PathsOf(JsonObject schema, string path)
+    {
+        foreach (var (key, child) in ChildrenOf(schema))
+        {
+            var childPath = path == "" ? key : $"{path}.{key}";
+            yield return childPath;
+            foreach (var descendant in PathsOf(child, childPath))
+                yield return descendant;
+        }
+    }
+
+    static JsonObject WithDeclaredKeys(JsonObject schema, IReadOnlyList<string> nullableKeys, IReadOnlyList<string> optionalKeys, string path)
+    {
+        foreach (var (key, child) in ChildrenOf(schema))
+            WithDeclaredKeys(child, nullableKeys, optionalKeys, path == "" ? key : $"{path}.{key}");
+
+        if (schema["properties"] is JsonObject properties)
+        {
+            var required = properties.Select(property => property.Key)
+                .Where(key => !optionalKeys.Contains(path == "" ? key : $"{path}.{key}"))
+                .Select(key => (JsonNode?)key)
+                .ToArray();
+            if (required.Length > 0)
+                schema["required"] = new JsonArray(required);
+        }
+
+        return nullableKeys.Contains(path) ? Nullable(schema) : schema;
+    }
+
+    static IEnumerable<(string Key, JsonObject Child)> ChildrenOf(JsonObject schema) => schema switch
+    {
+        _ when schema["properties"] is JsonObject properties => properties.Select(property => (property.Key, (JsonObject)property.Value!)).ToList(),
+        _ when schema["items"] is JsonObject items => [("*", items)],
+        _ => [],
+    };
+}
