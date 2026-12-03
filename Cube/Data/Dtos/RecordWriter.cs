@@ -4,7 +4,7 @@ using Cube.Data.Dtos.Types;
 
 namespace Cube.Data.Dtos;
 
-public sealed class RecordWriter(string @namespace, string generator)
+public sealed class RecordWriter(string @namespace, string generator, bool lenient = false)
 {
     public IReadOnlyList<string> Write(IEnumerable<DtoClass> classes, string directory)
     {
@@ -13,7 +13,10 @@ public sealed class RecordWriter(string @namespace, string generator)
         var files = new List<string>();
         foreach (var dto in classes)
         {
-            var file = Path.Combine(directory, $"{dto.Name}.cs");
+            var dtoDirectory = Path.Combine([directory, .. dto.Namespace.Split('.', StringSplitOptions.RemoveEmptyEntries)]);
+            Directory.CreateDirectory(dtoDirectory);
+
+            var file = Path.Combine(dtoDirectory, $"{dto.Name}.cs");
             File.WriteAllText(file, Render(dto));
             files.Add(file);
         }
@@ -28,8 +31,9 @@ public sealed class RecordWriter(string @namespace, string generator)
         var usesCollections = dto.Properties.Any(property => Uses<ListType>(property.Type) || Uses<MapType>(property.Type));
 
         // C# refuses an optional parameter before a required one
-        var parameters = dto.Properties.Where(property => property.IsRequired)
-            .Concat(dto.Properties.Where(property => !property.IsRequired))
+        IReadOnlyList<DtoProperty> properties = lenient ? [.. dto.Properties.Select(property => property with { IsNullable = true, IsRequired = false })] : dto.Properties;
+        var parameters = properties.Where(property => property.IsRequired)
+            .Concat(properties.Where(property => !property.IsRequired))
             .Select(property => $"    {ParameterOf(dto, property, names[property.Key])}")
             .ToArray();
 
@@ -46,7 +50,7 @@ public sealed class RecordWriter(string @namespace, string generator)
             source.AppendLine("using System.Text.Json.Serialization;");
         if (parameters.Length > 0)
             source.AppendLine();
-        source.AppendLine($"namespace {@namespace};");
+        source.AppendLine($"namespace {NamespaceOf(dto.Namespace)};");
         source.AppendLine();
 
         if (parameters.Length == 0)
@@ -57,10 +61,12 @@ public sealed class RecordWriter(string @namespace, string generator)
         return source.ToString();
     }
 
-    static string ParameterOf(DtoClass dto, DtoProperty property, string name)
+    public string NamespaceOf(string relativeNamespace) => relativeNamespace == "" ? @namespace : $"{@namespace}.{relativeNamespace}";
+
+    string ParameterOf(DtoClass dto, DtoProperty property, string name)
     {
         var isNullable = property.IsNullable || !property.IsRequired;
-        var type = TypeOf(property.Type) + (isNullable ? "?" : "");
+        var type = TypeOf(property.Type, dto.Namespace) + (isNullable ? "?" : "");
         var attributes = $"JsonPropertyName({JsonSerializer.Serialize(property.Key)})";
 
         // An optional input left null is not sent at all, rather than sent as null
@@ -70,15 +76,17 @@ public sealed class RecordWriter(string @namespace, string generator)
         return $"[property: {attributes}] {type} {name}{(property.IsRequired ? "" : " = null")}";
     }
 
-    public static string TypeOf(DtoType type) => type switch
+    // A type of another namespace is written from global::, which no type of the generated set can shadow
+    public string TypeOf(DtoType type, string fromNamespace) => type switch
     {
-        ClassType classType => classType.Name,
+        ClassType classType when classType.Namespace == fromNamespace => classType.Name,
+        ClassType classType => $"global::{NamespaceOf(classType.Namespace)}.{classType.Name}",
         ScalarType { Scalar: Scalar.Bool } => "bool",
         ScalarType { Scalar: Scalar.Int } => "long",
         ScalarType { Scalar: Scalar.Float } => "double",
         ScalarType => "string",
-        ListType list => $"IReadOnlyList<{TypeOf(list.Item)}>",
-        MapType map => $"IReadOnlyDictionary<string, {TypeOf(map.Value)}>",
+        ListType list => $"IReadOnlyList<{TypeOf(list.Item, fromNamespace)}>",
+        MapType map => $"IReadOnlyDictionary<string, {TypeOf(map.Value, fromNamespace)}>",
         _ => "JsonElement",
     };
 

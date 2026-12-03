@@ -6,6 +6,17 @@ public static partial class DtoNames
 {
     static readonly HashSet<string> RecordMembers = ["EqualityContract", "Equals", "GetHashCode", "ToString", "Deconstruct", "PrintMembers", "GetType", "MemberwiseClone", "Finalize"];
 
+    static readonly HashSet<string> Keywords =
+    [
+        "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const", "continue",
+        "decimal", "default", "delegate", "do", "double", "else", "enum", "event", "explicit", "extern", "false", "finally",
+        "fixed", "float", "for", "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock",
+        "long", "namespace", "new", "null", "object", "operator", "out", "override", "params", "private", "protected",
+        "public", "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc", "static", "string",
+        "struct", "switch", "this", "throw", "true", "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort",
+        "using", "virtual", "void", "volatile", "while",
+    ];
+
     public static bool IsTypeName(string name) => TypeNameFormat().IsMatch(name);
 
     public static string PascalCase(string key)
@@ -17,6 +28,14 @@ public static partial class DtoNames
         var name = string.Concat(words.Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
         return char.IsDigit(name[0]) ? $"_{name}" : name;
     }
+
+    public static string CamelCase(string key)
+    {
+        var pascal = PascalCase(key);
+        return char.ToLowerInvariant(pascal[0]) + pascal[1..];
+    }
+
+    public static string Identifier(string name) => Keywords.Contains(name) ? $"@{name}" : name;
 
     public static string Unique(string candidate, ISet<string> taken, string suffix = "")
     {
