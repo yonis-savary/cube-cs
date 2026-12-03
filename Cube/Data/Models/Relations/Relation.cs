@@ -33,7 +33,7 @@ public abstract class Relation
     private protected InvalidOperationException NotLoaded() =>
         new($"Relation [{Name}] of [{Owner.GetType().Name}] is not loaded: call Load() on it, or select it With(\"{Name}\")");
 
-    internal abstract void LoadModels(Database? database);
+    internal abstract ValueTask LoadModelsCore(bool async, Database? database, CancellationToken cancellation);
 
     internal abstract void BindModel(Model model);
 }

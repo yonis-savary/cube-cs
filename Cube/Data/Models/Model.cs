@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
+using Cube.Core;
 using Cube.Data.Models.Relations;
 using Cube.Data.Sql;
 using Cube.Data.Sql.Queries;
@@ -14,7 +15,7 @@ public abstract class Model
     static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, PropertyInfo>> RelationProperties = new();
 
     readonly Dictionary<string, object?> references = [];
-    readonly List<Action<Database>> savedCallbacks = [];
+    readonly List<Func<Database, bool, CancellationToken, ValueTask>> savedCallbacks = [];
 
     public Dictionary<string, object?> Data { get; private set; } = [];
 
@@ -66,7 +67,11 @@ public abstract class Model
         Data[field] = value;
     }
 
-    public void OnSaved(Action<Database> callback) => savedCallbacks.Add(callback);
+    public void OnSaved(Action<Database> callback) => savedCallbacks.Add((database, _, _) =>
+    {
+        callback(database);
+        return ValueTask.CompletedTask;
+    });
 
     public IEnumerable<Relation> GetRelations() => RelationPropertiesOf(GetType()).Values.Select(property => (Relation)property.GetValue(this)!);
 
@@ -76,38 +81,13 @@ public abstract class Model
 
     public bool IsLoaded(string relation) => IsTreeLoaded(RelationTree.From([relation]));
 
-    public void Destroy(Database? database = null)
-    {
-        if (!IsPersisted)
-            return;
+    public void Destroy(Database? database = null) => SyncPath.Wait(DestroyCore(false, database, default));
 
-        var conditions = GetPrimaryKey() is { } primaryKey
-            ? new Dictionary<string, object?> { [primaryKey] = Original.GetValueOrDefault(primaryKey) }
-            : Original;
+    public Task DestroyAsync(Database? database = null, CancellationToken cancellation = default) => DestroyCore(true, database, cancellation).AsTask();
 
-        new Query<Model>(QueryType.Delete, GetTable(), GetType())
-            .Where(conditions)
-            .WithLimit(1)
-            .Execute(database);
+    public void Reload(Database? database = null) => SyncPath.Wait(ReloadCore(false, database, default));
 
-        IsPersisted = false;
-    }
-
-    public void Reload(Database? database = null)
-    {
-        if (GetPrimaryKey() is not { } primaryKey)
-            return;
-
-        var found = FindWhere(GetType(), new Dictionary<string, object?> { [primaryKey] = GetId() }, [], database)
-            ?? throw new InvalidOperationException($"Cannot reload [{GetType().Name}]: no row has [{primaryKey}] = [{GetId()}]");
-
-        Data = new Dictionary<string, object?>(found.Data);
-        MarkAsOriginal();
-        IsPersisted = true;
-
-        foreach (var model in ReferencedModels().Where(model => model.IsPersisted))
-            model.Reload(database);
-    }
+    public Task ReloadAsync(Database? database = null, CancellationToken cancellation = default) => ReloadCore(true, database, cancellation).AsTask();
 
     public Dictionary<string, object?> DataToDictionary()
     {
@@ -144,22 +124,29 @@ public abstract class Model
         return query;
     }
 
-    internal static Model? FindWhere(Type modelType, IReadOnlyDictionary<string, object?> conditions, IEnumerable<string> with, Database? database)
+    internal static Model? FindWhere(Type modelType, IReadOnlyDictionary<string, object?> conditions, IEnumerable<string> with, Database? database) =>
+        SyncPath.Result(FindWhereCore(false, modelType, conditions, with, database, default));
+
+    internal static async ValueTask<Model?> FindWhereCore(bool async, Type modelType, IReadOnlyDictionary<string, object?> conditions, IEnumerable<string> with, Database? database, CancellationToken cancellation)
     {
         var prototype = Instanciate(modelType);
-        return SelectQuery<Model>(prototype)
+        var found = await SelectQuery<Model>(prototype)
             .With(with)
             .Where(conditions, prototype.GetTable())
             .WithLimit(1)
-            .Fetch(database)
-            .FirstOrDefault();
+            .FetchCore(async, database, cancellation);
+
+        return found.FirstOrDefault();
     }
 
-    internal static Model? FindByKey(Type modelType, object? key, Database? database = null)
+    internal static Model? FindByKey(Type modelType, object? key, Database? database = null) =>
+        SyncPath.Result(FindByKeyCore(false, modelType, key, database, default));
+
+    internal static ValueTask<Model?> FindByKeyCore(bool async, Type modelType, object? key, Database? database, CancellationToken cancellation)
     {
         var prototype = Instanciate(modelType);
         var primaryKey = prototype.AssertPrimaryKey(nameof(FindByKey));
-        return FindWhere(modelType, new Dictionary<string, object?> { [primaryKey] = prototype.GetFields()[primaryKey].Parse(key) }, [], database);
+        return FindWhereCore(async, modelType, new Dictionary<string, object?> { [primaryKey] = prototype.GetFields()[primaryKey].Parse(key) }, [], database, cancellation);
     }
 
     internal static ObjectParam ToObjectParam(Type modelType, bool nullable, bool withRelations)
@@ -261,29 +248,66 @@ public abstract class Model
         return this;
     }
 
-    internal void SaveModel(Database? database)
+    internal void SaveModel(Database? database) => SyncPath.Wait(SaveModelCore(false, database, default));
+
+    internal void OnSavedCore(Func<Database, bool, CancellationToken, ValueTask> callback) => savedCallbacks.Add(callback);
+
+    internal async ValueTask SaveModelCore(bool async, Database? database, CancellationToken cancellation)
     {
         database ??= Database.Instance;
 
-        var saved = IsPersisted ? SaveExisting(database) : SaveNew(database);
+        var saved = IsPersisted ? await SaveExisting(async, database, cancellation) : await SaveNew(async, database, cancellation);
         if (!saved)
             return;
 
         foreach (var callback in savedCallbacks.ToArray())
-            callback(database);
+            await callback(database, async, cancellation);
     }
 
-    internal void LoadTree(RelationTree tree, bool skipLoaded, Database? database)
+    internal async ValueTask LoadTreeCore(bool async, RelationTree tree, bool skipLoaded, Database? database, CancellationToken cancellation)
     {
         foreach (var (name, subtree) in tree.Children)
         {
             var relation = GetRelation(name);
             if (!skipLoaded || !references.ContainsKey(name))
-                relation.LoadModels(database);
+                await relation.LoadModelsCore(async, database, cancellation);
 
             foreach (var child in ModelsOf(references.GetValueOrDefault(name)))
-                child.LoadTree(subtree, skipLoaded, database);
+                await child.LoadTreeCore(async, subtree, skipLoaded, database, cancellation);
         }
+    }
+
+    async ValueTask DestroyCore(bool async, Database? database, CancellationToken cancellation)
+    {
+        if (!IsPersisted)
+            return;
+
+        var conditions = GetPrimaryKey() is { } primaryKey
+            ? new Dictionary<string, object?> { [primaryKey] = Original.GetValueOrDefault(primaryKey) }
+            : Original;
+
+        await new Query<Model>(QueryType.Delete, GetTable(), GetType())
+            .Where(conditions)
+            .WithLimit(1)
+            .ExecuteCore(async, database, cancellation);
+
+        IsPersisted = false;
+    }
+
+    async ValueTask ReloadCore(bool async, Database? database, CancellationToken cancellation)
+    {
+        if (GetPrimaryKey() is not { } primaryKey)
+            return;
+
+        var found = await FindWhereCore(async, GetType(), new Dictionary<string, object?> { [primaryKey] = GetId() }, [], database, cancellation)
+            ?? throw new InvalidOperationException($"Cannot reload [{GetType().Name}]: no row has [{primaryKey}] = [{GetId()}]");
+
+        Data = new Dictionary<string, object?>(found.Data);
+        MarkAsOriginal();
+        IsPersisted = true;
+
+        foreach (var model in ReferencedModels().Where(model => model.IsPersisted).ToList())
+            await model.ReloadCore(async, database, cancellation);
     }
 
     internal void MergeFields(IReadOnlyDictionary<string, object?> values)
@@ -359,7 +383,7 @@ public abstract class Model
     bool IsTreeLoaded(RelationTree tree) =>
         tree.Children.All(child => references.ContainsKey(child.Key) && ModelsOf(references[child.Key]).All(model => model.IsTreeLoaded(child.Value)));
 
-    bool SaveExisting(Database database)
+    async ValueTask<bool> SaveExisting(bool async, Database database, CancellationToken cancellation)
     {
         var fields = GetFields();
         var patch = new Dictionary<string, object?>();
@@ -378,17 +402,17 @@ public abstract class Model
         if (patch.Count > 0)
         {
             var primaryKey = AssertPrimaryKey("Save");
-            new Query<Model>(QueryType.Update, GetTable(), GetType())
+            await new Query<Model>(QueryType.Update, GetTable(), GetType())
                 .Where(primaryKey, Original.GetValueOrDefault(primaryKey))
                 .Set(patch)
-                .Execute(database);
+                .ExecuteCore(async, database, cancellation);
         }
 
         MarkAsOriginal();
         return true;
     }
 
-    bool SaveNew(Database database)
+    async ValueTask<bool> SaveNew(bool async, Database database, CancellationToken cancellation)
     {
         var values = GetFields().Values
             .Where(field => !field.IsGenerated && Data.GetValueOrDefault(field.Name) is not null)
@@ -404,17 +428,17 @@ public abstract class Model
 
         if (GetPrimaryKey() is not { } primaryKey)
         {
-            insert.Execute(database);
+            await insert.ExecuteCore(async, database, cancellation);
             MarkAsOriginal();
             return true;
         }
 
         if (values.ContainsKey(primaryKey))
-            insert.Execute(database);
+            await insert.ExecuteCore(async, database, cancellation);
         else
-            Data[primaryKey] = GetFields()[primaryKey].Parse(database.Insert(insert.Build(database), primaryKey));
+            Data[primaryKey] = GetFields()[primaryKey].Parse(await database.InsertCore(async, insert.Build(database), primaryKey, cancellation));
 
-        Reload(database);
+        await ReloadCore(async, database, cancellation);
         return true;
     }
 
@@ -446,43 +470,41 @@ public abstract class Model<TSelf> : Model where TSelf : Model<TSelf>, IModelDes
 
     public static Query<TSelf> Delete() => new(QueryType.Delete, TSelf.Table);
 
-    public static TSelf? Find(object? id, IEnumerable<string>? with = null, Database? database = null)
-    {
-        var primaryKey = new TSelf().AssertPrimaryKey(nameof(Find));
-        return FindWhere(new Dictionary<string, object?> { [primaryKey] = id }, with, database);
-    }
+    public static TSelf? Find(object? id, IEnumerable<string>? with = null, Database? database = null) =>
+        SyncPath.Result(FindCore(false, id, with, database, default));
+
+    public static Task<TSelf?> FindAsync(object? id, IEnumerable<string>? with = null, Database? database = null, CancellationToken cancellation = default) =>
+        FindCore(true, id, with, database, cancellation).AsTask();
 
     public static TSelf? FindWhere(IReadOnlyDictionary<string, object?> conditions, IEnumerable<string>? with = null, Database? database = null) =>
         (TSelf?)FindWhere(typeof(TSelf), conditions, with ?? [], database);
 
+    public static async Task<TSelf?> FindWhereAsync(IReadOnlyDictionary<string, object?> conditions, IEnumerable<string>? with = null, Database? database = null, CancellationToken cancellation = default) =>
+        (TSelf?)await FindWhereCore(true, typeof(TSelf), conditions, with ?? [], database, cancellation);
+
     public static bool Exists(object? id, Database? database = null) => Find(id, null, database) is not null;
+
+    public static async Task<bool> ExistsAsync(object? id, Database? database = null, CancellationToken cancellation = default) =>
+        await FindAsync(id, null, database, cancellation) is not null;
 
     public static bool ExistsWhere(IReadOnlyDictionary<string, object?> conditions, Database? database = null) =>
         FindWhere(conditions, null, database) is not null;
+
+    public static async Task<bool> ExistsWhereAsync(IReadOnlyDictionary<string, object?> conditions, Database? database = null, CancellationToken cancellation = default) =>
+        await FindWhereAsync(conditions, null, database, cancellation) is not null;
 
     public static TSelf FindOrCreate(IReadOnlyDictionary<string, object?> conditions, IReadOnlyDictionary<string, object?>? extras = null, IEnumerable<string>? with = null, Database? database = null) =>
         FindOrCreate(conditions, out _, extras, with, database);
 
     public static TSelf FindOrCreate(IReadOnlyDictionary<string, object?> conditions, out bool created, IReadOnlyDictionary<string, object?>? extras = null, IEnumerable<string>? with = null, Database? database = null)
     {
-        extras ??= new Dictionary<string, object?>();
-        var found = FindWhere(conditions, with, database);
-        created = found is null;
-
-        if (found is null)
-        {
-            var data = new Dictionary<string, object?>(conditions);
-            foreach (var (field, value) in extras)
-                data[field] = value;
-
-            return InsertRow(data, database);
-        }
-
-        foreach (var (field, value) in extras)
-            found.Set(field, value);
-
-        return found.Save(database);
+        (var model, created) = SyncPath.Result(FindOrCreateCore(false, conditions, extras, with, database, default));
+        return model;
     }
+
+    /// <summary>The model found or inserted, and whether it was inserted.</summary>
+    public static Task<(TSelf Model, bool Created)> FindOrCreateAsync(IReadOnlyDictionary<string, object?> conditions, IReadOnlyDictionary<string, object?>? extras = null, IEnumerable<string>? with = null, Database? database = null, CancellationToken cancellation = default) =>
+        FindOrCreateCore(true, conditions, extras, with, database, cancellation).AsTask();
 
     public static TSelf? Last(string? key = null, Database? database = null)
     {
@@ -490,16 +512,22 @@ public abstract class Model<TSelf> : Model where TSelf : Model<TSelf>, IModelDes
         return Select().Order(key, "DESC").First(database);
     }
 
+    public static Task<TSelf?> LastAsync(string? key = null, Database? database = null, CancellationToken cancellation = default)
+    {
+        key ??= new TSelf().AssertPrimaryKey(nameof(Last));
+        return Select().Order(key, "DESC").FirstAsync(database, cancellation);
+    }
+
     public static TSelf InsertRow(IReadOnlyDictionary<string, object?> data, Database? database = null) => FromDictionary(data).Save(database);
 
-    public static TSelf? UpdateRow(object? id, IReadOnlyDictionary<string, object?> data, Database? database = null)
-    {
-        var primaryKey = new TSelf().AssertPrimaryKey(nameof(UpdateRow));
-        var known = data.Where(entry => TSelf.Fields.ContainsKey(entry.Key)).ToDictionary();
+    public static Task<TSelf> InsertRowAsync(IReadOnlyDictionary<string, object?> data, Database? database = null, CancellationToken cancellation = default) =>
+        FromDictionary(data).SaveAsync(database, cancellation);
 
-        Update().Where(primaryKey, id).Set(known).Execute(database);
-        return Find(id, null, database);
-    }
+    public static TSelf? UpdateRow(object? id, IReadOnlyDictionary<string, object?> data, Database? database = null) =>
+        SyncPath.Result(UpdateRowCore(false, id, data, database, default));
+
+    public static Task<TSelf?> UpdateRowAsync(object? id, IReadOnlyDictionary<string, object?> data, Database? database = null, CancellationToken cancellation = default) =>
+        UpdateRowCore(true, id, data, database, cancellation).AsTask();
 
     public static TSelf? DeleteId(object? id, Database? database = null)
     {
@@ -508,10 +536,26 @@ public abstract class Model<TSelf> : Model where TSelf : Model<TSelf>, IModelDes
         return found;
     }
 
+    public static async Task<TSelf?> DeleteIdAsync(object? id, Database? database = null, CancellationToken cancellation = default)
+    {
+        var found = await FindAsync(id, null, database, cancellation);
+        if (found is not null)
+            await found.DestroyAsync(database, cancellation);
+
+        return found;
+    }
+
     public static IReadOnlyList<TSelf> DeleteWhere(IReadOnlyDictionary<string, object?> conditions, Database? database = null)
     {
         var deleted = Select().Where(conditions).Fetch(database);
         Delete().Where(conditions).Execute(database);
+        return deleted;
+    }
+
+    public static async Task<IReadOnlyList<TSelf>> DeleteWhereAsync(IReadOnlyDictionary<string, object?> conditions, Database? database = null, CancellationToken cancellation = default)
+    {
+        var deleted = await Select().Where(conditions).FetchAsync(database, cancellation);
+        await Delete().Where(conditions).ExecuteAsync(database, cancellation);
         return deleted;
     }
 
@@ -524,7 +568,13 @@ public abstract class Model<TSelf> : Model where TSelf : Model<TSelf>, IModelDes
 
     public TSelf Save(Database? database = null)
     {
-        SaveModel(database);
+        SyncPath.Wait(SaveModelCore(false, database, default));
+        return (TSelf)this;
+    }
+
+    public async Task<TSelf> SaveAsync(Database? database = null, CancellationToken cancellation = default)
+    {
+        await SaveModelCore(true, database, cancellation);
         return (TSelf)this;
     }
 
@@ -534,6 +584,14 @@ public abstract class Model<TSelf> : Model where TSelf : Model<TSelf>, IModelDes
             Set(field, value);
 
         return Save(database);
+    }
+
+    public Task<TSelf> PatchAsync(IReadOnlyDictionary<string, object?> data, Database? database = null, CancellationToken cancellation = default)
+    {
+        foreach (var (field, value) in data)
+            Set(field, value);
+
+        return SaveAsync(database, cancellation);
     }
 
     public TSelf Merge(IReadOnlyDictionary<string, object?> data)
@@ -551,7 +609,13 @@ public abstract class Model<TSelf> : Model where TSelf : Model<TSelf>, IModelDes
 
     public TSelf Load(IEnumerable<string> relations, Database? database)
     {
-        LoadTree(RelationTree.From(relations), false, database);
+        SyncPath.Wait(LoadTreeCore(false, RelationTree.From(relations), false, database, default));
+        return (TSelf)this;
+    }
+
+    public async Task<TSelf> LoadAsync(IEnumerable<string> relations, Database? database = null, CancellationToken cancellation = default)
+    {
+        await LoadTreeCore(true, RelationTree.From(relations), false, database, cancellation);
         return (TSelf)this;
     }
 
@@ -559,13 +623,56 @@ public abstract class Model<TSelf> : Model where TSelf : Model<TSelf>, IModelDes
 
     public TSelf LoadMissing(IEnumerable<string> relations, Database? database)
     {
-        LoadTree(RelationTree.From(relations), true, database);
+        SyncPath.Wait(LoadTreeCore(false, RelationTree.From(relations), true, database, default));
+        return (TSelf)this;
+    }
+
+    public async Task<TSelf> LoadMissingAsync(IEnumerable<string> relations, Database? database = null, CancellationToken cancellation = default)
+    {
+        await LoadTreeCore(true, RelationTree.From(relations), true, database, cancellation);
         return (TSelf)this;
     }
 
     public TSelf Replicate() => (TSelf)ReplicateModel();
 
     public TSelf Anonymize() => (TSelf)AnonymizeModel();
+
+    static async ValueTask<TSelf?> FindCore(bool async, object? id, IEnumerable<string>? with, Database? database, CancellationToken cancellation)
+    {
+        var primaryKey = new TSelf().AssertPrimaryKey(nameof(Find));
+        return (TSelf?)await FindWhereCore(async, typeof(TSelf), new Dictionary<string, object?> { [primaryKey] = id }, with ?? [], database, cancellation);
+    }
+
+    static async ValueTask<(TSelf Model, bool Created)> FindOrCreateCore(bool async, IReadOnlyDictionary<string, object?> conditions, IReadOnlyDictionary<string, object?>? extras, IEnumerable<string>? with, Database? database, CancellationToken cancellation)
+    {
+        extras ??= new Dictionary<string, object?>();
+        var found = (TSelf?)await FindWhereCore(async, typeof(TSelf), conditions, with ?? [], database, cancellation);
+        if (found is null)
+        {
+            var data = new Dictionary<string, object?>(conditions);
+            foreach (var (field, value) in extras)
+                data[field] = value;
+
+            var inserted = FromDictionary(data);
+            await inserted.SaveModelCore(async, database, cancellation);
+            return (inserted, true);
+        }
+
+        foreach (var (field, value) in extras)
+            found.Set(field, value);
+
+        await found.SaveModelCore(async, database, cancellation);
+        return (found, false);
+    }
+
+    static async ValueTask<TSelf?> UpdateRowCore(bool async, object? id, IReadOnlyDictionary<string, object?> data, Database? database, CancellationToken cancellation)
+    {
+        var primaryKey = new TSelf().AssertPrimaryKey(nameof(UpdateRow));
+        var known = data.Where(entry => TSelf.Fields.ContainsKey(entry.Key)).ToDictionary();
+
+        await Update().Where(primaryKey, id).Set(known).ExecuteCore(async, database, cancellation);
+        return await FindCore(async, id, null, database, cancellation);
+    }
 
     protected HasOne<TOther> HasOne<TOther>(string name, string fromColumn, string toColumn) where TOther : Model<TOther>, IModelDescriptor, new() =>
         new(name, this, fromColumn, toColumn);

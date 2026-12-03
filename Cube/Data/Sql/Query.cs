@@ -1,4 +1,5 @@
 using System.Collections;
+using Cube.Core;
 using Cube.Data.Models;
 using Cube.Data.Models.Relations;
 using Cube.Data.Sql.Queries;
@@ -52,30 +53,39 @@ public abstract class Query
         return database.Builder.Build(this);
     }
 
-    public long Count(Database? database = null)
+    public long Count(Database? database = null) => SyncPath.Result(CountCore(false, database, default));
+
+    public Task<long> CountAsync(Database? database = null, CancellationToken cancellation = default) => CountCore(true, database, cancellation).AsTask();
+
+    public int Execute(Database? database = null) => SyncPath.Result(ExecuteCore(false, database, default));
+
+    public Task<int> ExecuteAsync(Database? database = null, CancellationToken cancellation = default) => ExecuteCore(true, database, cancellation).AsTask();
+
+    internal async ValueTask<long> CountCore(bool async, Database? database, CancellationToken cancellation)
     {
         database ??= Database.Instance;
-        return Convert.ToInt64(database.Scalar(database.Builder.BuildCount(this)) ?? 0L, System.Globalization.CultureInfo.InvariantCulture);
+        var count = await database.ScalarCore(async, database.Builder.BuildCount(this), cancellation);
+        return Convert.ToInt64(count ?? 0L, System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    public int Execute(Database? database = null)
+    internal ValueTask<int> ExecuteCore(bool async, Database? database, CancellationToken cancellation)
     {
         if (Base.Type == QueryType.Select)
             throw new InvalidOperationException("Execute() runs a write: a select query is read with Fetch(), First() or ToBunch()");
 
         database ??= Database.Instance;
-        return database.Exec(Build(database));
+        return database.ExecCore(async, Build(database), cancellation);
     }
 
-    internal List<Model> FetchModels(Database database)
+    internal async ValueTask<List<Model>> FetchModelsCore(bool async, Database database, CancellationToken cancellation)
     {
-        AssertSelect(nameof(FetchModels));
+        AssertSelect("Fetch");
 
-        var (columns, rows) = database.Read(Build(database));
+        var (columns, rows) = await database.ReadCore(async, Build(database), cancellation);
         var models = rows.Select(row => Hydrate(columns, row)).ToList();
 
         foreach (var resolver in Resolvers)
-            resolver.Enrich(models, database);
+            await resolver.EnrichCore(async, models, database, cancellation);
         foreach (var model in models)
             model.MarkAsOriginal(true);
 
@@ -345,19 +355,22 @@ public sealed class Query<TModel> : Query where TModel : Model
 
     public bool Exists(Database? database = null) => Copy().WithLimit(1).Count(database) > 0;
 
-    public IReadOnlyList<TModel> Fetch(Database? database = null)
-    {
-        database ??= Database.Instance;
-        return [.. FetchModels(database).Cast<TModel>()];
-    }
+    public async Task<bool> ExistsAsync(Database? database = null, CancellationToken cancellation = default) =>
+        await Copy().WithLimit(1).CountAsync(database, cancellation) > 0;
+
+    public IReadOnlyList<TModel> Fetch(Database? database = null) => SyncPath.Result(FetchCore(false, database, default));
+
+    public Task<IReadOnlyList<TModel>> FetchAsync(Database? database = null, CancellationToken cancellation = default) =>
+        FetchCore(true, database, cancellation).AsTask();
 
     public Bunch<TModel> ToBunch(Database? database = null) => Bunch.Wrap(Fetch(database));
 
-    public TModel? First(Database? database = null)
-    {
-        AssertSelect(nameof(First));
-        return WithLimit(1).Fetch(database).FirstOrDefault();
-    }
+    public async Task<Bunch<TModel>> ToBunchAsync(Database? database = null, CancellationToken cancellation = default) =>
+        Bunch.Wrap(await FetchAsync(database, cancellation));
+
+    public TModel? First(Database? database = null) => SyncPath.Result(FirstCore(false, database, default));
+
+    public Task<TModel?> FirstAsync(Database? database = null, CancellationToken cancellation = default) => FirstCore(true, database, cancellation).AsTask();
 
     public void Chunk(int size, Action<IReadOnlyList<TModel>> callback, Database? database = null)
     {
@@ -367,6 +380,28 @@ public sealed class Query<TModel> : Query where TModel : Model
         var count = Limitless().Count(database);
         for (var offset = 0; offset < count; offset += size)
             callback(WithLimit(size, offset).Fetch(database));
+    }
+
+    public async Task ChunkAsync(int size, Func<IReadOnlyList<TModel>, Task> callback, Database? database = null, CancellationToken cancellation = default)
+    {
+        AssertSelect(nameof(Chunk));
+        database ??= Database.Instance;
+
+        var count = await Limitless().CountAsync(database, cancellation);
+        for (var offset = 0; offset < count; offset += size)
+            await callback(await WithLimit(size, offset).FetchAsync(database, cancellation));
+    }
+
+    internal async ValueTask<IReadOnlyList<TModel>> FetchCore(bool async, Database? database, CancellationToken cancellation)
+    {
+        database ??= Database.Instance;
+        return [.. (await FetchModelsCore(async, database, cancellation)).Cast<TModel>()];
+    }
+
+    async ValueTask<TModel?> FirstCore(bool async, Database? database, CancellationToken cancellation)
+    {
+        AssertSelect(nameof(First));
+        return (await WithLimit(1).FetchCore(async, database, cancellation)).FirstOrDefault();
     }
 
     Query<TModel> Copy()
