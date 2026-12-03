@@ -834,6 +834,7 @@ override `Scope` or `Name` to choose them. `Manual` is printed by `cube:help <id
 
 | Command | Does |
 |---|---|
+| `cache:clear` | removes every entry of the application cache |
 | `cube:help [identifier]` | lists the commands, or prints the manual of one |
 | `cube:queue -q <queue> [--flush]` | processes a queue until stopped, or empties it |
 | `cube:hello-world` | prints `Hello World !` |
@@ -1008,6 +1009,178 @@ trusted.
 ```csharp
 new RouterConfiguration(trustedProxies: ["10.0.0.0/8", "fd00::/8", "192.168.1.10"])
 ```
+
+## What step 6b provides
+
+### Cache
+
+`Cache` stores JSON values under string keys, in memory by default. Every entry lives a month
+unless you give it a time to live; `Cache.Permanent` never expires.
+
+```csharp
+var cache = Cache.Instance.Child("reports");                    // keys prefixed "reports-"
+var report = cache.GetOrSet("week-49", () => BuildReport(), TimeSpan.FromHours(1));
+var visits = cache.Increment("visits");                          // atomic, starts at 0
+cache.Delete("week-49");
+```
+
+| Method | Does |
+|---|---|
+| `Get<T>(key, default)`, `Get(key, default)` | the value typed, or as dictionaries, lists and scalars |
+| `Set(key, value, timeToLive)` | stores the value and returns it |
+| `GetOrSet(key, factory, timeToLive)` | computes the value only when the key is missing |
+| `Has`, `Delete`, `Increment(key, by)` | the usual; `Increment` keeps the time to live of an existing counter |
+| `Child(name)`, `Clear()` | another prefix; `Clear()` removes the entries of this prefix only |
+
+The driver comes from `CacheConfiguration`:
+
+| Driver | Shared between |
+|---|---|
+| `MemoryCacheDriver` (default) | nothing: one process |
+| `LocalDiskCacheDriver(storage)` | the processes of one machine, files in `Storage/Cache` |
+| `RedisCacheDriver(identifier, host, port, password)` | every instance; the host and password default to `CACHE_REDIS_HOST` and `CACHE_REDIS_PASSWORD` |
+
+`cache:clear` empties the cache. With the memory driver it only clears the cache of its own
+process, never the one of the running web server.
+
+### Events
+
+An event is a class extending `Event`. `EventDispatcher.Instance` holds the listeners of the
+application, registered by discovered `EventListener` classes:
+
+```csharp
+public sealed class OrderShipped(Order order) : Event
+{
+    public Order Order { get; } = order;
+}
+
+public sealed class ShippingListener(Mailer mailer) : EventListener
+{
+    public override void Register(EventDispatcher events) =>
+        events.On<OrderShipped>(shipped => mailer.SendTracking(shipped.Order));
+}
+
+new OrderShipped(order).Dispatch();                             // false when a listener prevented it
+```
+
+A listener calling `Prevent()` stops the following ones, and the dispatcher then dispatches a
+`PreventedEvent`. `CustomEvent(name, data)` and `On(name, ...)` cover events without a class. An
+object can own its dispatcher: `new EventDispatcher()` has no listener.
+
+`Authentication` dispatches `FailedAuthentication` (with the identifier tried), `AuthenticatedUser`
+and `LoggedInUser` on login, and `LoggedOutUser`. `RememberMe` dispatches `RememberedUser`. They are
+in `Cube.Security.Events`.
+
+### Encryption
+
+`Encryption.Encrypt()` and `Decrypt()` use AES-256-GCM with a key derived from `APP_KEY`, or from
+the key you give. The format is the one of Cube PHP, so each framework decrypts what the other
+encrypted. `SecurityHelpers.Encrypt()` and `Decrypt()` are the same, for `using static`.
+
+```csharp
+var stored = Encryption.Encrypt(iban);                          // "v2:..."
+var iban = Encryption.Decrypt(stored);                          // CryptographicException when tampered
+```
+
+### Remember me
+
+`RememberMe` keeps a user logged across sessions with a cookie. Register the user when they log
+in, and put the middleware on the routes that should recognize them:
+
+```csharp
+public Response Login(LoginRequest request, Authentication authentication, RememberMe rememberMe)
+{
+    if (!authentication.Attempt(request.Validated<string>("email")!, request.Validated<string>("password")))
+        return Response.Unauthorized();
+
+    return rememberMe.Register(authentication.User(), Response.Ok());
+}
+
+router.Group("/", [typeof(RememberMe)], function: routes => { /* ... */ });
+```
+
+On a request without a logged user, the middleware reads the cookie, logs its user back in and,
+by default, replaces the token with a new one. `Forget(request, response)` drops the token of a
+request and expires its cookie; `ForgetUser(user)` invalidates every token of a user, on every
+device. Tokens are kept in the `Cache`, hashed.
+
+| `RememberMeConfiguration` option | Default |
+|---|---|
+| `cookieName` | `remember-me-token` |
+| `cookieDuration` | 14 days |
+| `refreshTokenOnRemember` | `true` |
+| `cookieSecure`, `cookieHttpOnly` | `true` |
+| `cookiePath`, `cookieSameSite` | `/`, `Lax` |
+
+### Rate limiting
+
+A rate limiter allows `Limit` attempts per `Window`, counted in the `Cache` with a sliding window.
+`Throttle<TLimiter>` puts a `RequestRateLimiter` in front of routes, counting per client address:
+
+```csharp
+public sealed class LoginRateLimiter : RequestRateLimiter
+{
+    protected override int Limit => 5;
+
+    protected override TimeSpan Window => TimeSpan.FromMinutes(1);
+}
+
+Route.Post("/login", Login, [typeof(Throttle<LoginRateLimiter>)]);
+```
+
+A refused request gets `429` with `Retry-After`. Every response carries the `RateLimit-Policy` and
+`RateLimit` headers. Outside HTTP, use the limiter directly:
+
+| Method | Does |
+|---|---|
+| `Attempt(key, cost)` | counts the attempt when it fits, and returns a `RateLimit` (`Allowed`, `Remaining`, `RetryAfter`) |
+| `Wait(key, cost, timeout)` | waits until the attempt fits, `RateLimitTimeoutException` past the timeout |
+| `AvailableIn(key, cost)` | the delay before such an attempt fits, without counting it |
+| `Clear(key)` | forgets the attempts of a key |
+
+Override `KeyOf(request)` to count per user rather than per address.
+
+### Single sign-on
+
+`SingleSignOn` logs users in through an OAuth 2 authorization code flow with PKCE.
+`OpenIdConnectProvider` reads the endpoints from the discovery document of its issuer (cached a
+day) and the identity from the userinfo endpoint:
+
+```csharp
+new SingleSignOnConfiguration(
+    OpenIdConnectProvider.Google(Env("GOOGLE_CLIENT_ID")!, Env("GOOGLE_CLIENT_SECRET")!, "https://shop.test/sso/google/callback"))
+
+public Task<Response> Redirect(Request request, SingleSignOn sso) => sso.Redirect("google");
+
+public async Task<Response> Callback(Request request, SingleSignOn sso, Authentication authentication)
+{
+    if (await sso.Callback(request, "google") is not { EmailVerified: true } identity)
+        return Response.Unauthorized();
+
+    var customer = Customer.FindOrCreate(new() { ["email"] = identity.Email });
+    authentication.Login(customer);
+    return Response.Found("/");
+}
+```
+
+`Callback()` answers `null` when the state does not match the one kept in the session, when the
+code is missing or when the provider refuses it, and throws when the provider answers anything
+else. A provider without discovery extends `AuthorizationCodeProvider` with its endpoints and
+`IdentityOf()`. An unknown provider name answers `404`.
+
+### User storage
+
+A `UserStorage<TSelf>` is a `Storage` directory per logged user, under
+`Storage/<namespace>/<class>/<hash of the user id>`:
+
+```csharp
+public sealed class AvatarStorage(Storage storage) : UserStorage<AvatarStorage>(storage);
+
+request.GetUpload("avatar")!.Move(AvatarStorage.Instance.Storage);
+```
+
+It throws when nobody is logged. `UserComponent<TSelf>` is the same mechanism for any component
+that depends on the user: implement `GetUserInstance(userId, userHash)`.
 
 ## What step 7 provides
 
@@ -1197,16 +1370,30 @@ relay, not ported yet.
 | `Console::print()`, colors, prompts | `Terminal.Print()`, `PrintError()`, `Table()`; no colors, and no prompt: a missing argument aborts |
 | `Console::chooseApplication()` | the project found above the binary, or `--directory` and `--namespace` |
 | `web:serve` runs `php -S` | runs Kestrel in the same process |
-| `cache:clear`, `cube:dispatch`, `unix:serve`, OpenAPI, DTO, `models:to-types` | not ported yet: they come with their subsystems |
+| `cube:dispatch`, `unix:serve`, OpenAPI, DTO, `models:to-types` | not ported yet: they come with their subsystems |
 | `configuration:cache`, `test` | dropped: nothing to cache, and `dotnet test` runs the tests |
 | `PHPGlobalSession` (PHP's own sessions, by default), `RedisSession` | `MemorySessionStore` by default, `DatabaseSessionStore`, `RedisSessionStore` |
 | `MemorySession`, a session per request | `new Session()` outside a request is that: nothing stored without a cookie |
 | the session cookie named after the project path | `cube_session`, set by `SessionConfiguration(cookieName)` |
-| `Straw`, `HasScopedSession`, `UserStorage` | `Session.Namespace(name)`; `UserStorage` is not ported yet (step 6b) |
+| `Straw`, `HasScopedSession` | `Session.Namespace(name)` |
+| `LocalDiskCache` by default, `RedisCache` | `MemoryCacheDriver` by default, `LocalDiskCacheDriver`, `RedisCacheDriver` |
+| cached values `serialize()`d, Redis entries signed with `SignedPayload` | JSON, not signed: deserializing into a type cannot instantiate other classes |
+| `Cache::getReference()`, `try()`, a creation date given to `set()` | dropped: a value is a JSON copy, and `Get(key, false)` is `try()` |
+| `Events` with listeners declared in `Requires/` files | `EventDispatcher.Instance`, with listeners in discovered `EventListener` classes |
+| `SomeEvent::on($callback)` | `events.On<SomeEvent>(callback)` |
+| `LegacyEncryption`, the AES-256-CBC format before `v2:` | not ported: only the `v2:` format is read |
+| `RememberMe::register()` calls `setcookie()`, often from a `LoggedInUser` listener | `Register(user, response)` returns the response with its cookie |
+| `forget($request)` | `Forget(request, response)` |
+| `UserRegisterConfiguration`, durations in seconds | `RememberMeConfiguration`, `TimeSpan` |
+| a `Throttle` subclass per limiter | `Throttle<TLimiter>`, nothing to subclass |
+| `limit()`, `window()` in seconds | `Limit`, `Window` as a `TimeSpan` |
+| `IdentityProvider`, `GrantType`, `ResponseType`, `IdentityProviderClient` | `AuthorizationCodeProvider` alone, its `HttpClient` from `CreateClient()` |
+| `authorize()`, `identify()`, `callback()` | asynchronous: they call the provider over HTTP |
+| `UserStorage extends Storage`, the trait `UserComponent` in `Env` | `UserStorage<TSelf>` holding its `Storage`, `UserComponent<TSelf>` in `Security`, which `Env` must not know |
+| the user directory named after the MD5 of the user id | after its SHA-256 |
 | `password_verify()` | BCrypt.Net-Next, which reads the same `$2y$` hashes |
 | `AuthenticationProvider`, `VerifiesCredentials`, `VerifiesBearerTokens` | `IAuthenticationProvider`, `IVerifiesCredentials`, `IVerifiesBearerTokens` |
 | `userId()` answers `false` when nobody is logged | `UserId()` answers `null` |
-| the authentication events | not ported yet, with `Event` (step 6b) |
 | `AuthenticationMiddleware`, static, `getUserPermission()` | `AuthenticationMiddleware<TSelf>`, an instance, `GetUserPermissions()` |
 | no CSRF protection | `CrossOriginProtection` and `SameSite=Lax` |
 | `Upload->error`, PHP's upload error codes | none: a broken or oversized form fails the request before the route runs |

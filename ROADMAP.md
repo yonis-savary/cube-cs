@@ -167,7 +167,8 @@ This is where the architecture simplifies the most. They run **inside the HTTP p
 ### 9. The rest to rewrite
 
 - **Application security**: sessions, CSRF, `Authentication`, uploads and `StaticServer` are done
-  (step 6); `RememberMe` remains (step 6b).
+  (step 6); `RememberMe`, the cache, events, encryption, rate limiting and single sign-on followed
+  (step 6b).
   - Password hashing uses BCrypt.Net-Next: the standard library has PBKDF2, but not bcrypt, which
     the hashes stored by Cube PHP need.
   - For `encrypt`/`decrypt`, `AesGcm` is in the standard library.
@@ -321,6 +322,10 @@ These come from reading the PHP source while porting step 4, not from running it
 | Queue drivers | In memory by default, database and Redis |
 | Queue workers, scheduler | Commands, as in Cube PHP: `cube:queue`, `routine:launch` from the crontab |
 | Scheduled tasks | Declared by discovered `Schedule` classes |
+| Cache drivers | In memory by default, local disk and Redis |
+| Event listeners | Discovered `EventListener` classes, registered on the default `EventDispatcher` |
+| Remember-me cookie | Returned explicitly: `Register(user, response)`, no cookie queued behind the caller's back |
+| Encryption format | Cube PHP's `v2:` (AES-256-GCM, HKDF key), without the legacy CBC decryption |
 
 ## Order
 
@@ -360,8 +365,15 @@ These come from reading the PHP source while porting step 4, not from running it
    `AuthenticationMiddleware<TSelf>` permission guard, `CrossOriginProtection` with `SameSite=Lax`
    cookies against CSRF, `Upload` and `UploadRule`, `Response.File()`, `Route.File()`,
    `StaticServer`, `AssetServer` and the trusted proxies, with their tests on the three engines.
-6b. **Security, the rest**: `Cache`, `Event` (and the authentication events), `RememberMe`,
-   `encrypt`/`decrypt` on `AesGcm`, rate limiting, single sign-on, `UserStorage`.
+6b. **Security, the rest** — *done*: `Cache` with the memory (default), local disk and Redis
+   drivers and `cache:clear`; `Event`, `EventDispatcher` and discovered `EventListener` classes,
+   with the authentication events and `RememberedUser`; `Encryption` on `AesGcm`, reading and
+   writing Cube PHP's `v2:` format; `RememberMe` as a middleware, `Register(user, response)`
+   returning the cookie; `RateLimiter`, `RequestRateLimiter` and `Throttle<TLimiter>`;
+   `SingleSignOn` with `AuthorizationCodeProvider` (PKCE) and `OpenIdConnectProvider`;
+   `UserComponent<TSelf>` and `UserStorage<TSelf>`, with their tests on Redis. Left out:
+   `LegacyEncryption` (the CBC format before `v2:`) and `SignedPayload`, which only signed the Redis
+   entries PHP unserialized.
 7. **Storage, queues, scheduler, websockets** — *done*: `Storage` (confined paths, now the default
    destination of `Upload.Move()`), `JobQueue<TItem>` with JSON items, `RetryLater` and `OnError()`,
    the memory (default), database and Redis drivers (StackExchange.Redis), `cube:queue`;
