@@ -19,6 +19,16 @@ public sealed class RedisSessionStore(string? host = null, int port = 6379, stri
 
     public void Destroy(string id) => connection.Database.KeyDelete(Key(id));
 
+    public async Task<string?> ReadAsync(string id) =>
+        await (await connection.GetDatabaseAsync()).StringGetAsync(Key(id)) is { HasValue: true } payload ? (string)payload! : null;
+
+    public async Task CreateAsync(string id, string payload) => await (await connection.GetDatabaseAsync()).StringSetAsync(Key(id), payload, Lifetime);
+
+    public async Task<bool> UpdateAsync(string id, string payload) =>
+        await (await connection.GetDatabaseAsync()).StringSetAsync(Key(id), payload, Lifetime, When.Exists);
+
+    public async Task DestroyAsync(string id) => await (await connection.GetDatabaseAsync()).KeyDeleteAsync(Key(id));
+
     public void Dispose() => connection.Dispose();
 
     string Key(string id) => $"{Prefix}{id}";

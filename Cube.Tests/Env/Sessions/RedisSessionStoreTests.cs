@@ -20,6 +20,19 @@ public sealed class RedisSessionStoreTests : IDisposable
     public void Dispose() => store?.Dispose();
 
     [Fact]
+    public async Task ReadsWritesAndDestroysASessionAsynchronously()
+    {
+        await store.CreateAsync("first", """{"cube":{"step":1}}""");
+
+        Assert.True(await store.UpdateAsync("first", """{"cube":{"step":2}}"""));
+        Assert.Equal("""{"cube":{"step":2}}""", await store.ReadAsync("first"));
+        Assert.False(await store.UpdateAsync("unknown", "{}"));
+
+        await store.DestroyAsync("first");
+        Assert.Null(await store.ReadAsync("first"));
+    }
+
+    [Fact]
     public void ReadsWritesAndDestroysASession()
     {
         store.Create("first", """{"cube":{"step":1}}""");

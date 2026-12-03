@@ -11,8 +11,10 @@ public sealed class Session(SessionConfiguration? configuration = null, string? 
     : Component<Session>, IHasDefaultInstance<Session>
 {
     readonly Dictionary<string, Dictionary<string, object?>> namespaces = [];
+    readonly List<string> regeneratedIds = [];
     string? id;
     bool isLoaded;
+    bool isUsed;
     bool isStored;
     bool needsCookie;
 
@@ -56,26 +58,50 @@ public sealed class Session(SessionConfiguration? configuration = null, string? 
 
     public void Clear() => Namespace(Configuration.Namespace).Clear();
 
+    // The previous id is destroyed with the next save, or by DestroyRegeneratedIds() when the request fails: a session does its I/O only when it loads and saves
     public void RegenerateId()
     {
         Load();
         if (isStored)
-            Configuration.Store.Destroy(id!);
+            regeneratedIds.Add(id!);
 
         id = NewId();
         isStored = false;
         needsCookie = true;
     }
 
-    public Response SaveInto(Response response)
+    /// <summary>Reads the stored session ahead, so that using it during the request does no I/O.</summary>
+    public async Task LoadAsync()
     {
-        if (!isLoaded)
+        if (isLoaded)
+            return;
+
+        Apply(requestedId is null ? null : await Configuration.Store.ReadAsync(requestedId));
+    }
+
+    public Response SaveInto(Response response) => SyncPath.Result(SaveCore(false, response));
+
+    public Task<Response> SaveIntoAsync(Response response) => SaveCore(true, response).AsTask();
+
+    public void DestroyRegeneratedIds() => SyncPath.Wait(DestroyRegeneratedIdsCore(false));
+
+    public Task DestroyRegeneratedIdsAsync() => DestroyRegeneratedIdsCore(true).AsTask();
+
+    async ValueTask<Response> SaveCore(bool async, Response response)
+    {
+        await DestroyRegeneratedIdsCore(async);
+        if (!isUsed)
             return response;
 
+        var store = Configuration.Store;
         var payload = JsonSerializer.Serialize(namespaces);
         if (isStored)
         {
-            Configuration.Store.Update(id!, payload);
+            if (async)
+                await store.UpdateAsync(id!, payload);
+            else
+                store.Update(id!, payload);
+
             return response;
         }
 
@@ -83,7 +109,10 @@ public sealed class Session(SessionConfiguration? configuration = null, string? 
         if (isEmpty && !needsCookie)
             return response;
 
-        Configuration.Store.Create(id!, payload);
+        if (async)
+            await store.CreateAsync(id!, payload);
+        else
+            store.Create(id!, payload);
         isStored = true;
 
         return response.WithCookie(Configuration.CookieName, id!, new CookieOptions
@@ -95,18 +124,35 @@ public sealed class Session(SessionConfiguration? configuration = null, string? 
         });
     }
 
-    // An unknown id is never adopted: a session id planted by someone else cannot be used to fixate a session
+    async ValueTask DestroyRegeneratedIdsCore(bool async)
+    {
+        foreach (var regenerated in regeneratedIds)
+        {
+            if (async)
+                await Configuration.Store.DestroyAsync(regenerated);
+            else
+                Configuration.Store.Destroy(regenerated);
+        }
+
+        regeneratedIds.Clear();
+    }
+
     void Load()
     {
-        if (isLoaded)
-            return;
-        isLoaded = true;
+        isUsed = true;
+        if (!isLoaded)
+            Apply(requestedId is null ? null : Configuration.Store.Read(requestedId));
+    }
 
-        if (requestedId is not null && Configuration.Store.Read(requestedId) is { } payload)
+    // An unknown id is never adopted: a session id planted by someone else cannot be used to fixate a session
+    void Apply(string? storedPayload)
+    {
+        isLoaded = true;
+        if (storedPayload is not null)
         {
             id = requestedId;
             isStored = true;
-            foreach (var (name, values) in Decode(payload))
+            foreach (var (name, values) in Decode(storedPayload))
                 namespaces[name] = values;
             return;
         }

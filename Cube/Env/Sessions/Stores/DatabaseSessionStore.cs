@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Cube.Core;
 using Cube.Data.Models;
 using Cube.Data.Sql;
 using Cube.Data.Sql.Migrations;
@@ -16,13 +17,33 @@ public sealed class DatabaseSessionStore(string table = "__cube_session", Databa
 
     Database Database => database ?? Database.Instance;
 
-    public void CreateTableIfMissing()
+    public void CreateTableIfMissing() => SyncPath.Wait(CreateTableIfMissing(false));
+
+    public string? Read(string id) => SyncPath.Result(ReadCore(false, id));
+
+    public Task<string?> ReadAsync(string id) => ReadCore(true, id).AsTask();
+
+    public void Create(string id, string payload) => SyncPath.Wait(CreateCore(false, id, payload));
+
+    public Task CreateAsync(string id, string payload) => CreateCore(true, id, payload).AsTask();
+
+    public bool Update(string id, string payload) => SyncPath.Result(UpdateCore(false, id, payload));
+
+    public Task<bool> UpdateAsync(string id, string payload) => UpdateCore(true, id, payload).AsTask();
+
+    public void Destroy(string id) => SyncPath.Wait(DestroyCore(false, id));
+
+    public Task DestroyAsync(string id) => DestroyCore(true, id).AsTask();
+
+    async ValueTask CreateTableIfMissing(bool async)
     {
         var current = Database;
         if (readyDatabases.TryGetValue(current, out _))
             return;
 
-        if (current.MissingTable(Table))
+        // Created once per database: the plan stays synchronous, like the migrations it serves
+        var isMissing = async ? !await current.HasTableAsync(Table) : current.MissingTable(Table);
+        if (isMissing)
             Plan.ForDatabase(current).Create(Table, [
                 ModelField.String("id", 128).PrimaryKey(),
                 ModelField.String("payload").NotNull(),
@@ -32,29 +53,30 @@ public sealed class DatabaseSessionStore(string table = "__cube_session", Databa
         readyDatabases.AddOrUpdate(current, true);
     }
 
-    public string? Read(string id)
+    async ValueTask<string?> ReadCore(bool async, string id)
     {
-        CreateTableIfMissing();
-        return WhereAlive(Query.Select(Table).SelectField("payload"), id).First(Database)?.Get("payload") as string;
+        await CreateTableIfMissing(async);
+        var row = await WhereAlive(Query.Select(Table).SelectField("payload"), id).WithLimit(1).FetchCore(async, Database, default);
+        return row.FirstOrDefault()?.Get("payload") as string;
     }
 
-    public void Create(string id, string payload)
+    async ValueTask CreateCore(bool async, string id, string payload)
     {
-        CreateTableIfMissing();
-        Query.Delete(Table).Where("updated_at", Now() - LifetimeInSeconds, "<").Execute(Database);
-        Query.Insert(Table).InsertField("id", "payload", "updated_at").Values([id, payload, Now()]).Execute(Database);
+        await CreateTableIfMissing(async);
+        await Query.Delete(Table).Where("updated_at", Now() - LifetimeInSeconds, "<").ExecuteCore(async, Database, default);
+        await Query.Insert(Table).InsertField("id", "payload", "updated_at").Values([id, payload, Now()]).ExecuteCore(async, Database, default);
     }
 
-    public bool Update(string id, string payload)
+    async ValueTask<bool> UpdateCore(bool async, string id, string payload)
     {
-        CreateTableIfMissing();
-        return WhereAlive(Query.Update(Table).Set("payload", payload).Set("updated_at", Now()), id).Execute(Database) > 0;
+        await CreateTableIfMissing(async);
+        return await WhereAlive(Query.Update(Table).Set("payload", payload).Set("updated_at", Now()), id).ExecuteCore(async, Database, default) > 0;
     }
 
-    public void Destroy(string id)
+    async ValueTask DestroyCore(bool async, string id)
     {
-        CreateTableIfMissing();
-        Query.Delete(Table).Where("id", id).Execute(Database);
+        await CreateTableIfMissing(async);
+        await Query.Delete(Table).Where("id", id).ExecuteCore(async, Database, default);
     }
 
     long LifetimeInSeconds => (long)Lifetime.TotalSeconds;

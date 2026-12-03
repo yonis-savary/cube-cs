@@ -17,6 +17,23 @@ public sealed class DatabaseSessionStoreTests(TestDatabases databases) : IClassF
         Assert.True(database.HasTable("__cube_session"));
     }
 
+    [Theory]
+    [MemberData(nameof(TestDatabases.Drivers), MemberType = typeof(TestDatabases))]
+    public async Task ReadsWritesAndDestroysASessionAsynchronously(string driver)
+    {
+        var database = databases.Get(driver);
+        var store = new DatabaseSessionStore(database: database);
+
+        await store.CreateAsync("first", """{"cube":{"step":1}}""");
+
+        Assert.True(await store.UpdateAsync("first", """{"cube":{"step":2}}"""));
+        Assert.Equal("""{"cube":{"step":2}}""", await store.ReadAsync("first"));
+        Assert.False(await store.UpdateAsync("unknown", "{}"));
+
+        await store.DestroyAsync("first");
+        Assert.Null(await store.ReadAsync("first"));
+    }
+
     [Fact]
     public void CreatesItsTableInEachAmbientDatabase()
     {
