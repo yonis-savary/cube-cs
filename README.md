@@ -667,6 +667,41 @@ A model returned by a callback, alone or in a list, is written as JSON by `ToDic
 
 Another engine costs one class: extend `QueryBuilder` and answer `Supports(driver)`.
 
+### Async calls
+
+Every call reaching the database has an `Async` twin, which takes an optional
+`CancellationToken`. Prefer it in a route: a synchronous call holds a thread of the pool while the
+database answers.
+
+```csharp
+public static async Task<Response> Place(PlacePurchaseRequest request)
+{
+    var product = await Product.FindAsync(request.Validated<long>("product_id"));
+    var purchase = await Database.Instance.TransactionAsync(async transaction =>
+    {
+        product!.Stock -= 1;
+        await product.SaveAsync(transaction);
+        return await Purchase.FromDictionary(request.Only(["quantity"])).SaveAsync(transaction);
+    });
+
+    return Response.Created(purchase);
+}
+```
+
+| Synchronous | Async |
+|---|---|
+| `Query()`, `Exec()`, `Scalar()`, `Insert()`, `HasTable()` | `QueryAsync()`, `ExecAsync()`, `ScalarAsync()`, `InsertAsync()`, `HasTableAsync()` |
+| `Transaction()`, `WithConnection()` | `TransactionAsync()`, `WithConnectionAsync()`, with an async callback |
+| `Fetch()`, `First()`, `ToBunch()`, `Chunk()`, `Exists()`, `Count()`, `Execute()` | `FetchAsync()`, `FirstAsync()`, `ToBunchAsync()`, `ChunkAsync()`, `ExistsAsync()`, `CountAsync()`, `ExecuteAsync()` |
+| `Find()`, `FindWhere()`, `FindOrCreate()`, `Last()`, `Exists()` | `FindAsync()`, `FindWhereAsync()`, `FindOrCreateAsync()`, which returns `(Model, Created)`, `LastAsync()`, `ExistsAsync()` |
+| `Save()`, `Patch()`, `Destroy()`, `Reload()`, `Load()`, `LoadMissing()` | `SaveAsync()`, `PatchAsync()`, `DestroyAsync()`, `ReloadAsync()`, `LoadAsync()`, `LoadMissingAsync()` |
+| `InsertRow()`, `UpdateRow()`, `DeleteId()`, `DeleteWhere()` | `InsertRowAsync()`, `UpdateRowAsync()`, `DeleteIdAsync()`, `DeleteWhereAsync()` |
+
+Both go through the same code, so they build the same SQL. A model given to a route by its slug
+is found asynchronously. `Param.Model()` and `Param.Exists()`, which validate a request, and the
+providers of `Authentication`, still read the database synchronously. Migrations and plans stay
+synchronous: they run from the command line.
+
 ## What step 4 provides
 
 ### Migrations
@@ -863,8 +898,9 @@ error there.
 
 ### Sessions
 
-`Server` gives every request a `Session`, read from its cookie on first use and saved after the
-route ran. A session that stays empty is never stored and sets no cookie.
+`Server` gives every request a `Session`, read asynchronously from its cookie before the route
+runs and saved asynchronously after it, so that using it in the route does no I/O. A session that
+stays empty is never stored and sets no cookie.
 
 ```csharp
 Route.Post("/cart", (Request request) =>
@@ -877,8 +913,8 @@ Route.Post("/cart", (Request request) =>
 
 `Get`, `Set`, `Has`, `Unset` and `Clear` on the session itself use the configured namespace
 (`cube`). Values go through JSON between two requests: a number comes back as a `long` or a
-`double`, an object as a `Dictionary<string, object?>`. `RegenerateId()` drops the stored session
-and moves its values to a new id. An id the store does not know is never adopted, so a planted
+`double`, an object as a `Dictionary<string, object?>`. `RegenerateId()` moves the values to a new id; the
+stored session is destroyed when the response is saved, or when the request fails. An id the store does not know is never adopted, so a planted
 cookie cannot fixate a session.
 
 | `SessionConfiguration` option | Default | Does |
@@ -896,6 +932,10 @@ a load balancer. The database store creates its `__cube_session` table on first 
 `Plan` of the database, and purges expired rows when it stores a new session. The Redis store keeps
 each session under `cube_session:<id>` with the lifetime as its expiry, and reads
 `SESSION_REDIS_HOST` (`redis`) and `SESSION_REDIS_PASSWORD` when no host or password is given.
+
+A store implements `Read`, `Create`, `Update` and `Destroy`. Their `Async` twins, which the server
+calls, default to the synchronous methods: a store doing network I/O should override them, as the
+database and Redis stores do.
 
 ### Authentication
 
@@ -1047,6 +1087,14 @@ The driver comes from `CacheConfiguration`:
 `cache:clear` empties the cache. With the memory driver it only clears the cache of its own
 process, never the one of the running web server.
 
+Every method has an `Async` twin: `GetAsync`, `SetAsync`, `GetOrSetAsync` (with a factory
+returning a `Task`), `HasAsync`, `DeleteAsync`, `IncrementAsync` and `ClearAsync`. Use them in
+routes when the cache is shared: the Redis driver answers them without holding a thread, where a
+synchronous call blocks one until Redis answers, and under load starves the thread pool that
+StackExchange.Redis needs to send the calls. A driver of your own implements the synchronous
+methods; the async ones default to them, and should be overridden when the driver does network
+I/O.
+
 ### Events
 
 An event is a class extending `Event`. `EventDispatcher.Instance` holds the listeners of the
@@ -1106,7 +1154,8 @@ router.Group("/", [typeof(RememberMe)], function: routes => { /* ... */ });
 On a request without a logged user, the middleware reads the cookie, logs its user back in and,
 by default, replaces the token with a new one. `Forget(request, response)` drops the token of a
 request and expires its cookie; `ForgetUser(user)` invalidates every token of a user, on every
-device. Tokens are kept in the `Cache`, hashed.
+device. Tokens are kept in the `Cache`, hashed. `RegisterAsync()`, `ForgetAsync()` and
+`ForgetUserAsync()` do the same with the async cache, which the middleware uses.
 
 | `RememberMeConfiguration` option | Default |
 |---|---|
@@ -1142,7 +1191,8 @@ A refused request gets `429` with `Retry-After`. Every response carries the `Rat
 | `AvailableIn(key, cost)` | the delay before such an attempt fits, without counting it |
 | `Clear(key)` | forgets the attempts of a key |
 
-Override `KeyOf(request)` to count per user rather than per address.
+`AttemptAsync()`, `AttemptRequestAsync()`, `AvailableInAsync()` and `ClearAsync()` use the async
+cache; `Throttle` and `Wait()` go through them. Override `KeyOf(request)` to count per user rather than per address.
 
 ### Single sign-on
 
@@ -1257,6 +1307,10 @@ The driver comes from `QueueConfiguration(driver)`, or from `GetDriver()` overri
 The memory driver suits tests and work done within one process. A worker run by `cube:queue`
 needs the database or Redis driver. `RedisQueueDriver` reads `QUEUE_REDIS_HOST` (`redis`) and
 `QUEUE_REDIS_PASSWORD` when not given, and connects on first use.
+
+`PushAsync()`, `PushInAsync()` and `FlushAsync()` push without holding a thread, which a route
+should prefer; the worker takes and retries items asynchronously. A driver of your own implements
+`Push`, `Next` and `Flush`; `PushAsync`, `NextAsync` and `FlushAsync` default to them.
 
 ### Scheduling
 
