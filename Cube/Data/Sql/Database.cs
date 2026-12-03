@@ -168,6 +168,8 @@ public sealed class Database : Component<Database>, IHasDefaultInstance<Database
             return true;
         });
 
+    internal DbConnection OpenConnection() => dataSource.OpenConnection();
+
     public void Dispose()
     {
         keeperConnection?.Dispose();

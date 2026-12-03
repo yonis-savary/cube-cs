@@ -31,6 +31,6 @@ services-down:
 	$(COMPOSE) down
 
 clean:
-	rm -rf Cube/bin Cube/obj Cube.Tests/bin Cube.Tests/obj
+	rm -rf Cube/bin Cube/obj Cube.Testing/bin Cube.Testing/obj Cube.Tests/bin Cube.Tests/obj
 
 .PHONY: build test test-unit services services-down clean

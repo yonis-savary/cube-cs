@@ -1497,6 +1497,55 @@ parameter, an `HttpMessageHandler`, lets a test answer in place of the API.
 The default directory is `Integration/<document title>`. `oauth2` and `openIdConnect` schemes are
 not run: the configured credential is sent as a bearer token.
 
+## What step 9 provides
+
+### Testing your application
+
+`Cube.Testing` calls your routes without an HTTP server. Reference it from an xUnit v3 test project
+that also references your application:
+
+```sh
+dotnet add Tests/Tests.csproj reference lib/cube/Cube.Testing/Cube.Testing.csproj App/App.csproj
+```
+
+```csharp
+public sealed class ProductTests : CubeTestCase
+{
+    [Fact]
+    public async Task AProductCanBeCreated()
+    {
+        var response = await PostJson("/products", new { name = "Desk" });
+
+        response.AssertCreated().AssertJson(new { id = 1, name = "Desk" });
+        AssertModelExists<Product>(new Dictionary<string, object?> { ["name"] = "Desk" });
+    }
+}
+```
+
+Each test runs in its own scope, where `Database.Instance` is a new in-memory SQLite database on
+which every migration ran, and `Storage.Instance` a temporary directory. Both are dropped when the
+test ends. The migrations run once per test run: each test gets a copy of the result.
+
+A request goes through what `web:serve` does: the session, then the router, then the error
+handling, so an unhandled exception answers a `500` instead of failing the test. The cookies a
+response sets are sent with the next requests, so a test logs in and then calls a protected route.
+
+| Member | Does |
+|---|---|
+| `Get()`, `Post()`, `Put()`, `Patch()`, `Delete()` | send query and form values, `Post()` uploads too |
+| `GetJson()`, `PostJson()`, `PutJson()`, `PatchJson()`, `DeleteJson()` | send an object as a JSON body |
+| `Send(Request)` | send any request |
+| `MakeUpload(input, content or size)` | an `Upload` to post, deleted after the test |
+| `AssertModelExists<T>()`, `AssertModelMissing<T>()` | look for a row matching the conditions |
+| `Cookies`, `Database`, `Storage` | what the test's requests use |
+| `Migrations()`, `Router` | override them to test with other migrations or another router |
+
+`ResponseAssert` gives `AssertStatus()`, the common statuses (`AssertOk()`, `AssertCreated()`,
+`AssertNotFound()`, `AssertUnprocessableContent()`, ...), `AssertRedirect()`, `AssertHeader()`,
+`AssertCookie()`, `AssertIsJson()`, `AssertJson()` and `AssertBodyContains()`, each returning the
+assertion to chain. A wrong status fails with the body, which usually tells why. `Json()` and
+`Json<T>()` read the body for finer checks.
+
 ## Differences from Cube PHP
 
 | Cube PHP | cube-cs |
@@ -1599,6 +1648,10 @@ not run: the configured credential is sent as a bearer token.
 | `#[RawResponse]` given a PHP array | `[RawResponse(Json = "...")]`, a JSON text |
 | closures are left out of the document | lambdas too, unless they carry `[Endpoint]` |
 | `models:to-types` names a type after its table, dates as `Date` | after its class, dates and decimals as `string`, as the JSON holds them |
+| `CubeTestCase` copies a migrated SQLite file, `TestContext` swaps the global instances | an in-memory copy, provided in the test's own scope: tests can run in parallel |
+| `$this->get()` returns a `ResponseAssert` | `await Get()`: the router is asynchronous |
+| an assertion per status code | the common statuses, `AssertStatus()` for the others; a failure shows the body instead of logging it |
+| each request starts without cookies | the cookies a response sets are sent with the next requests |
 | `DataToObject`, `AutoDataToObject`, `#[ArrayOf]` | plain records read by `System.Text.Json`: nothing to inherit |
 | nested DTO classes in a sub-namespace per parent | records named after their parent and key, in one namespace: a namespace cannot share a type's name |
 | `make:dto` asks the sample and the name when missing | aborts: there are no prompts |

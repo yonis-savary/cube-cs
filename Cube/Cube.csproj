@@ -15,5 +15,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Cube.Tests" />
+    <InternalsVisibleTo Include="Cube.Testing" />
   </ItemGroup>
 </Project>

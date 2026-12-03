@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Cube/Cube.csproj" />
+    <ProjectReference Include="../Cube.Testing/Cube.Testing.csproj" />
   </ItemGroup>
 </Project>

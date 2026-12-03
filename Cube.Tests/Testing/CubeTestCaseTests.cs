@@ -1,0 +1,113 @@
+using Cube.Data.Sql;
+using Cube.Data.Sql.Migrations;
+using Cube.Env;
+using Cube.Env.Sessions;
+using Cube.Testing;
+using Cube.Tests.Data.Sql.Migrations;
+using Cube.Web.Http;
+using Cube.Web.Routing;
+
+namespace Cube.Tests.Testing;
+
+public sealed class CubeTestCaseTests : CubeTestCase
+{
+    static readonly Router router = CreateRouter();
+
+    protected override IEnumerable<Migration> Migrations() => [new M2026_01_01_000000_CreateSupplier()];
+
+    protected override Router Router => router;
+
+    static Router CreateRouter()
+    {
+        var router = new Router(new RouterConfiguration(loadControllers: false));
+        router.AddRoutes(
+            Route.Get("/hello/{name}", (Request request, string name) => new { greeting = $"Hello {name}", polite = request.Query.ContainsKey("polite") }),
+            Route.Post("/suppliers", (Request request) => Response.Created(Supplier.InsertRow(new Dictionary<string, object?> { ["name"] = request.GetParam("name") }))),
+            Route.Get("/visits", () =>
+            {
+                var visits = Session.Instance.Get<long>("visits") + 1;
+                Session.Instance.Set("visits", visits);
+                return visits;
+            }),
+            Route.Post("/uploads", (Request request) => new { name = request.GetUpload("file")?.Filename, size = request.GetUpload("file")?.Size }),
+            Route.Get("/broken", object () => throw new InvalidOperationException("broken on purpose")));
+
+        return router;
+    }
+
+    [Fact]
+    public async Task AGetReachesTheRouteAndItsJson()
+    {
+        var response = await Get("/hello/Ada", new Dictionary<string, object?> { ["polite"] = "1" });
+
+        response.AssertOk().AssertIsJson().AssertJson(new { greeting = "Hello Ada", polite = true });
+        Assert.Equal("Hello Ada", response.Json().GetProperty("greeting").GetString());
+    }
+
+    [Fact]
+    public async Task EachTestWritesInItsOwnMigratedDatabase()
+    {
+        Assert.Same(Database, Database.Instance);
+        Assert.Empty(Supplier.Select().Fetch());
+
+        (await PostJson("/suppliers", new { name = "Acme" })).AssertCreated().AssertJson(new { id = 1, name = "Acme" });
+
+        AssertModelExists<Supplier>(new Dictionary<string, object?> { ["name"] = "Acme" });
+        AssertModelMissing<Supplier>(new Dictionary<string, object?> { ["name"] = "Globex" });
+    }
+
+    [Fact]
+    public async Task AnotherTestStartsFromAnEmptyDatabase()
+    {
+        Assert.Empty(Supplier.Select().Fetch());
+
+        (await Post("/suppliers", new Dictionary<string, object?> { ["name"] = "Globex" })).AssertCreated();
+
+        Assert.Single(Supplier.Select().Fetch());
+    }
+
+    [Fact]
+    public async Task TheSessionCookieIsSentBackOnTheNextRequests()
+    {
+        (await Get("/visits")).AssertOk().AssertJson(1);
+        (await Get("/visits")).AssertOk().AssertJson(2);
+
+        Cookies.Clear();
+        (await Get("/visits")).AssertJson(1);
+    }
+
+    [Fact]
+    public async Task AnUploadReachesTheRoute()
+    {
+        var upload = MakeUpload("file", "some content", "notes.txt");
+
+        var response = await Post("/uploads", uploads: [upload]);
+
+        response.AssertOk().AssertJson(new { name = "notes.txt", size = 12 });
+    }
+
+    [Fact]
+    public async Task AnUnhandledExceptionAnswersAnErrorInsteadOfThrowing()
+    {
+        (await Get("/broken")).AssertInternalServerError();
+        (await Get("/missing")).AssertNotFound();
+    }
+
+    [Fact]
+    public async Task AWrongStatusFailsWithTheBody()
+    {
+        var response = await Get("/hello/Ada");
+
+        var failure = Assert.ThrowsAny<Exception>(() => response.AssertNotFound());
+
+        Assert.Contains("Expected the status 404, got 200", failure.Message);
+        Assert.Contains("Hello Ada", failure.Message);
+    }
+
+    [Fact]
+    public void TheStorageIsATemporaryDirectory()
+    {
+        Assert.Same(Storage, Storage.Instance);
+        Assert.StartsWith(Path.GetTempPath(), Storage.Root);
+    }
+}

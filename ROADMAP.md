@@ -4,8 +4,6 @@ What is left to build in cube-cs, features first, then tests.
 
 ## Features
 
-- **Application test harness**: port `CubeTestCase` (a fresh database per test), `ResponseAssert`
-  and the `Get()`/`Post()`/`GetJson()` helpers, calling `Router.Route()` without an HTTP server.
 - **`DateTimeConfiguration`**: dates stored in UTC and the application timezone, as Cube PHP now
   does. Today cube-cs stays in UTC and the scheduler follows the local time of the server.
 - **`cube:dispatch`** and **`unix:serve`**.
@@ -21,8 +19,8 @@ What is left to build in cube-cs, features first, then tests.
 ## Tests
 
 - **A sample application tested in-process**: a `Cube.IntegrationApp` project (controllers, models,
-  migrations, queues, schedules, channels), driven by a test project through the router and the
-  harness above. It checks discovery and behaviour end to end, and runs with `make test`.
+  migrations, queues, schedules, channels), driven by a test project through the router and
+  `Cube.Testing`. It checks discovery and behaviour end to end, and runs with `make test`.
 - **An installation test**: copy an application skeleton referencing the framework into a
   temporary directory, then run `dotnet build`, `./App migrate:migrate`, `./App models:generate`
   and `./App web:serve` answered over HTTP. Slower, so in its own target (`make test-install`).
