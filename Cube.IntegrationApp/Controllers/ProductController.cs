@@ -20,15 +20,15 @@ public sealed class ProductController : Controller
             Route.Delete("/products/{product}", Destroy)));
     }
 
-    public static IReadOnlyList<Product> List() => Product.Select().Order("name", "ASC").Fetch();
+    public static Task<IReadOnlyList<Product>> List() => Product.Select().Order("name", "ASC").FetchAsync();
 
     public static Product Show(Request request, Product product) => product;
 
-    public static Response Store(StoreProductRequest request) =>
-        Response.Created(Product.FromDictionary(request.Only(["name", "price", "stock"])).Save());
+    public static async Task<Response> Store(StoreProductRequest request) =>
+        Response.Created(await Product.FromDictionary(request.Only(["name", "price", "stock"])).SaveAsync());
 
-    public static Product Update(StoreProductRequest request, Product product) =>
-        product.Patch(request.Only(["name", "price", "stock"]));
+    public static Task<Product> Update(StoreProductRequest request, Product product) =>
+        product.PatchAsync(request.Only(["name", "price", "stock"]));
 
-    public static void Destroy(Request request, Product product) => product.Destroy();
+    public static Task Destroy(Request request, Product product) => product.DestroyAsync();
 }

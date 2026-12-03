@@ -11,22 +11,21 @@ public sealed class ConfirmPurchases : JobQueue<PurchaseToConfirm>
 {
     public override async Task Handle(PurchaseToConfirm item)
     {
-        if (Purchase.Find(item.PurchaseId) is not { Status: "pending" } purchase)
+        if (await Purchase.FindAsync(item.PurchaseId) is not { Status: "pending" } purchase)
             return;
 
         // Two purchases of the last items must not both take them
-        var confirmed = Database.Instance.Transaction(_ =>
+        var confirmed = await Database.Instance.TransactionAsync(async _ =>
         {
-            var product = Product.Find(purchase.ProductId)!;
+            var product = (await Product.FindAsync(purchase.ProductId))!;
             purchase.Status = product.Stock >= purchase.Quantity ? "confirmed" : "refused";
             if (purchase.Status == "confirmed")
             {
                 product.Stock -= purchase.Quantity;
-                product.Save();
+                await product.SaveAsync();
             }
 
-            purchase.Save();
-            return purchase;
+            return await purchase.SaveAsync();
         });
 
         await new PurchaseChannel().Emit(new { id = confirmed.Id, status = confirmed.Status }, confirmed.Id);

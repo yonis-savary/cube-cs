@@ -15,23 +15,23 @@ public sealed class PurchaseController : Controller
             Route.Get("/", List),
             Route.Post("/", Place)));
 
-    public static IReadOnlyList<Purchase> List() =>
-        Purchase.Select().Where("customer_id", Authentication.Instance.User<Customer>().Id).Order("id", "ASC").Fetch();
+    public static Task<IReadOnlyList<Purchase>> List() =>
+        Purchase.Select().Where("customer_id", Authentication.Instance.User<Customer>().Id).Order("id", "ASC").FetchAsync();
 
-    public static Response Place(PlacePurchaseRequest request)
+    public static async Task<Response> Place(PlacePurchaseRequest request)
     {
         var product = request.Validated<Product>("product")!;
         var quantity = request.Validated<long>("quantity");
         if (product.Stock < quantity)
             return Response.Conflict($"Only {product.Stock} {product.Name} left");
 
-        var purchase = new Purchase
+        var purchase = await new Purchase
         {
             CustomerId = Authentication.Instance.User<Customer>().Id,
             ProductId = product.Id,
             Quantity = quantity,
             CreatedAt = DateTime.UtcNow,
-        }.Save();
+        }.SaveAsync();
 
         new PurchasePlaced(purchase).Dispatch();
         return Response.Created(purchase);
