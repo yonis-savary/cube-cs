@@ -227,6 +227,8 @@ public sealed class ModelField(string name)
     {
         DateOnly date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         DateTime moment => new DateTimeOffset(moment).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture),
+        // With its scale: SQLite gives back 120 for a 120.00 MySQL and Postgres keep, and the JSON must not depend on the driver
+        decimal number when DecimalScale is { } scale => decimal.Round(number, scale, MidpointRounding.AwayFromZero).ToString($"F{scale}", CultureInfo.InvariantCulture),
         decimal number => number.ToString(CultureInfo.InvariantCulture),
         var parsed => parsed,
     };

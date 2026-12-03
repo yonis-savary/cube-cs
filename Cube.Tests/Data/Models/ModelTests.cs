@@ -249,6 +249,19 @@ public sealed class ModelTests(TestDatabases databases) : IClassFixture<TestData
         Assert.Equal("Lyon", json.GetProperty("agency").GetProperty("name").GetString());
     }
 
+    [Theory]
+    [InlineData(120, "120.00")]
+    [InlineData(12.5, "12.50")]
+    [InlineData(0.125, "0.13")]
+    public void WritesADecimalWithTheScaleOfItsField(double stored, string written)
+    {
+        var product = Product.FromDictionary(new Dictionary<string, object?> { ["name"] = "Desk", ["price"] = stored });
+
+        var json = JsonDocument.Parse(Response.Json(product).Body!).RootElement;
+
+        Assert.Equal(written, json.GetProperty("price").GetString());
+    }
+
     [Fact]
     public void RefusesAnUnknownField()
     {

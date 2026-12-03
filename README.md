@@ -652,7 +652,7 @@ A model returned by a callback, alone or in a list, is written as JSON by `ToDic
 |---|---|---|
 | `String` | `string` | string |
 | `Integer`, `Float`, `Boolean` | `long`, `double`, `bool` | number, boolean |
-| `Decimal` | `decimal` | string, to keep its digits |
+| `Decimal` | `decimal` | string, with the scale of the field: `"120.00"` on every driver |
 | `Date` | `DateOnly` | `"2026-04-15"` |
 | `Datetime`, `Timestamp` | `DateTime`, UTC | `"2026-03-01T09:30:00+00:00"` |
 | `Json`, `Jsonb` | dictionaries, lists and scalars | as is |
