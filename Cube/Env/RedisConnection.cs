@@ -4,7 +4,9 @@ namespace Cube.Env;
 
 public sealed class RedisConnection : IDisposable
 {
-    readonly Lazy<ConnectionMultiplexer> connection;
+    readonly ConfigurationOptions options;
+    readonly SemaphoreSlim connecting = new(1, 1);
+    volatile ConnectionMultiplexer? multiplexer;
 
     public RedisConnection(string environmentPrefix, string? host = null, int port = 6379, string? password = null, AppEnvironment? environment = null)
     {
@@ -16,23 +18,68 @@ public sealed class RedisConnection : IDisposable
         password ??= environment.Get($"{environmentPrefix}_REDIS_PASSWORD") is { Length: > 0 } fromEnvironment ? fromEnvironment : null;
         Host = host;
         Port = port;
-
-        var options = new ConfigurationOptions { EndPoints = { { host, port } }, Password = password, AbortOnConnectFail = false };
-        connection = new Lazy<ConnectionMultiplexer>(() => ConnectionMultiplexer.Connect(options));
+        options = new ConfigurationOptions { EndPoints = { { host, port } }, Password = password, AbortOnConnectFail = false };
     }
 
     public string Host { get; }
 
     public int Port { get; }
 
-    public IDatabase Database => connection.Value.GetDatabase();
+    public IDatabase Database => Connect().GetDatabase();
+
+    // The first call of an async flow must not open the connection synchronously: a blocked thread is what the async API avoids
+    public async Task<IDatabase> GetDatabaseAsync() => (await ConnectAsync()).GetDatabase();
 
     public IEnumerable<RedisKey> Keys(string pattern) =>
-        connection.Value.GetServers().SelectMany(server => server.Keys(pattern: pattern));
+        Connect().GetServers().SelectMany(server => server.Keys(pattern: pattern));
+
+    public async Task<IReadOnlyList<RedisKey>> KeysAsync(string pattern)
+    {
+        var keys = new List<RedisKey>();
+        foreach (var server in (await ConnectAsync()).GetServers())
+        {
+            await foreach (var key in server.KeysAsync(pattern: pattern))
+                keys.Add(key);
+        }
+
+        return keys;
+    }
 
     public void Dispose()
     {
-        if (connection.IsValueCreated)
-            connection.Value.Dispose();
+        multiplexer?.Dispose();
+        connecting.Dispose();
+    }
+
+    ConnectionMultiplexer Connect()
+    {
+        if (multiplexer is { } connected)
+            return connected;
+
+        connecting.Wait();
+        try
+        {
+            return multiplexer ??= ConnectionMultiplexer.Connect(options);
+        }
+        finally
+        {
+            connecting.Release();
+        }
+    }
+
+    async Task<ConnectionMultiplexer> ConnectAsync()
+    {
+        if (multiplexer is { } connected)
+            return connected;
+
+        await connecting.WaitAsync();
+        try
+        {
+            return multiplexer ??= await ConnectionMultiplexer.ConnectAsync(options);
+        }
+        finally
+        {
+            connecting.Release();
+        }
     }
 }
