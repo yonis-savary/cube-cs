@@ -97,6 +97,26 @@ public sealed class QueueDriverTests(TestDatabases databases) : IClassFixture<Te
         Assert.Equal(20, taken.Distinct().Count());
     }
 
+    [Theory]
+    [MemberData(nameof(Drivers))]
+    public async Task PushesAndTakesItemsAsynchronously(string driver)
+    {
+        var queueDriver = Create(driver, databases);
+        Assert.Null(await queueDriver.NextAsync(queue));
+
+        await queueDriver.PushAsync(queue, QueuedItem.Now("first"));
+        await queueDriver.PushAsync(queue, QueuedItem.In(TimeSpan.FromHours(1), "later"));
+        await queueDriver.PushAsync(queue, QueuedItem.Now("second"));
+
+        Assert.Equal("first", (await queueDriver.NextAsync(queue))?.Payload);
+        Assert.Equal("second", (await queueDriver.NextAsync(queue))?.Payload);
+        Assert.Null(await queueDriver.NextAsync(queue));
+
+        await queueDriver.FlushAsync(queue);
+        await queueDriver.PushAsync(queue, QueuedItem.In(TimeSpan.FromMilliseconds(-5), "due"));
+        Assert.Equal("due", (await queueDriver.NextAsync(queue))?.Payload);
+    }
+
     [Fact]
     public void ADatabaseDriverCreatesItsTableInEachAmbientDatabase()
     {

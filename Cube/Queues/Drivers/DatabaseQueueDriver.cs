@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Cube.Core;
 using Cube.Data.Models;
 using Cube.Data.Sql;
 using Cube.Data.Sql.Migrations;
@@ -14,13 +15,29 @@ public sealed class DatabaseQueueDriver(string table = "__cube_queue", Database?
 
     Database Database => database ?? Database.Instance;
 
-    public void CreateTableIfMissing()
+    public void CreateTableIfMissing() => SyncPath.Wait(CreateTableIfMissing(false));
+
+    public void Push(string queue, QueuedItem item) => SyncPath.Wait(PushCore(false, queue, item));
+
+    public Task PushAsync(string queue, QueuedItem item) => PushCore(true, queue, item).AsTask();
+
+    public QueuedItem? Next(string queue) => SyncPath.Result(NextCore(false, queue));
+
+    public Task<QueuedItem?> NextAsync(string queue) => NextCore(true, queue).AsTask();
+
+    public void Flush(string queue) => SyncPath.Wait(FlushCore(false, queue));
+
+    public Task FlushAsync(string queue) => FlushCore(true, queue).AsTask();
+
+    async ValueTask CreateTableIfMissing(bool async)
     {
         var current = Database;
         if (readyDatabases.TryGetValue(current, out _))
             return;
 
-        if (current.MissingTable(Table))
+        // Created once per database: the plan stays synchronous, like the migrations it serves
+        var isMissing = async ? !await current.HasTableAsync(Table) : current.MissingTable(Table);
+        if (isMissing)
             Plan.ForDatabase(current).Create(Table, [
                 ModelField.Id(),
                 ModelField.String("queue", 255).NotNull(),
@@ -32,29 +49,30 @@ public sealed class DatabaseQueueDriver(string table = "__cube_queue", Database?
         readyDatabases.AddOrUpdate(current, true);
     }
 
-    public void Push(string queue, QueuedItem item)
+    async ValueTask PushCore(bool async, string queue, QueuedItem item)
     {
-        CreateTableIfMissing();
-        Query.Insert(Table)
+        await CreateTableIfMissing(async);
+        await Query.Insert(Table)
             .InsertField("queue", "payload", "attempt", "available_at")
             .Values([queue, item.Payload, item.Attempt, item.AvailableAt.ToUnixTimeMilliseconds()])
-            .Execute(Database);
+            .ExecuteCore(async, Database, default);
     }
 
     // The worker whose DELETE removes the row owns the item: two workers never process the same one
-    public QueuedItem? Next(string queue)
+    async ValueTask<QueuedItem?> NextCore(bool async, string queue)
     {
-        CreateTableIfMissing();
-        var candidate = Query.Select(Table)
+        await CreateTableIfMissing(async);
+        var candidates = await Query.Select(Table)
             .Where("queue", queue)
             .Where("available_at", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), "<=")
             .Order("available_at", "ASC")
             .Order("id", "ASC")
-            .First(Database);
+            .WithLimit(1)
+            .FetchCore(async, Database, default);
 
-        if (candidate is null)
+        if (candidates.FirstOrDefault() is not { } candidate)
             return null;
-        if (Query.Delete(Table).Where("id", candidate.Get("id")).Execute(Database) == 0)
+        if (await Query.Delete(Table).Where("id", candidate.Get("id")).ExecuteCore(async, Database, default) == 0)
             return null;
 
         return new QueuedItem(
@@ -63,9 +81,9 @@ public sealed class DatabaseQueueDriver(string table = "__cube_queue", Database?
             DateTimeOffset.FromUnixTimeMilliseconds(Convert.ToInt64(candidate.Get("available_at"), System.Globalization.CultureInfo.InvariantCulture)));
     }
 
-    public void Flush(string queue)
+    async ValueTask FlushCore(bool async, string queue)
     {
-        CreateTableIfMissing();
-        Query.Delete(Table).Where("queue", queue).Execute(Database);
+        await CreateTableIfMissing(async);
+        await Query.Delete(Table).Where("queue", queue).ExecuteCore(async, Database, default);
     }
 }

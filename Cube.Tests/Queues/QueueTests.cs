@@ -22,6 +22,21 @@ public sealed class QueueTests
     }
 
     [Fact]
+    public async Task AnItemPushedAsynchronouslyIsProcessed()
+    {
+        var queue = new SendInvoices(driver);
+        await queue.PushAsync(Ada);
+        await queue.PushInAsync(TimeSpan.FromHours(1), Ada);
+
+        Assert.True(await queue.ProcessNext());
+        Assert.False(await queue.ProcessNext());
+
+        await queue.FlushAsync();
+        Assert.Null(driver.Next(queue.Name));
+        Assert.Equal([(Ada, 1)], queue.Handled);
+    }
+
+    [Fact]
     public async Task AnItemPushedLaterWaitsItsDelay()
     {
         var queue = new SendInvoices(driver);

@@ -17,6 +17,8 @@ public abstract class JobQueue
 
     public void Flush() => Driver.Flush(Name);
 
+    public Task FlushAsync() => Driver.FlushAsync(Name);
+
     public abstract Task<bool> ProcessNext();
 
     public void Stop() => shouldStop = true;
@@ -58,12 +60,16 @@ public abstract class JobQueue<TItem> : JobQueue
 
     public void PushIn(TimeSpan delay, TItem item) => Driver.Push(Name, QueuedItem.In(delay, JsonSerializer.Serialize(item)));
 
+    public Task PushAsync(TItem item) => Driver.PushAsync(Name, QueuedItem.Now(JsonSerializer.Serialize(item)));
+
+    public Task PushInAsync(TimeSpan delay, TItem item) => Driver.PushAsync(Name, QueuedItem.In(delay, JsonSerializer.Serialize(item)));
+
     public override async Task<bool> ProcessNext() => await ProcessNext(null);
 
     public async Task<bool> ProcessNext(Logger? logger)
     {
         logger ??= Logger.Instance;
-        if (Driver.Next(Name) is not { } queued)
+        if (await Driver.NextAsync(Name) is not { } queued)
             return false;
 
         var item = JsonSerializer.Deserialize<TItem>(queued.Payload)!;
@@ -76,14 +82,14 @@ public abstract class JobQueue<TItem> : JobQueue
         catch (RetryLater retry)
         {
             logger.LogInformation("Retrying an item of {Queue} in {Delay}, as it asked", Name, retry.Delay);
-            Driver.Push(Name, queued.ToNextAttempt(retry.Delay));
+            await Driver.PushAsync(Name, queued.ToNextAttempt(retry.Delay));
             return false;
         }
         catch (Exception exception)
         {
             logger.LogWarning(exception, "Caught an exception while processing an item of {Queue} (attempt {Attempt})", Name, queued.Attempt);
             if (OnError(exception, item) is { } delay)
-                Driver.Push(Name, queued.ToNextAttempt(delay));
+                await Driver.PushAsync(Name, queued.ToNextAttempt(delay));
 
             return false;
         }
