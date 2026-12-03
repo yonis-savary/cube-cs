@@ -339,7 +339,14 @@ These come from reading the PHP source while porting step 4, not from running it
    engines. `Database.WithConnection()` pins a connection for the settings SQLite and MySQL hold
    per connection. Left for step 5: the `models:generate`, `migrate`, `migration:create` and
    `migration:rollback` commands.
-5. **CLI**: `Command`, `Args`, one binary for web and CLI.
+5. **CLI** — *done*: `Command` (identifier derived from the class, `Description`, `Manual`),
+   `Args`, `Terminal`, `CommandLine.Run()` as the single entry point of the binary (no argument
+   serves the web), and the commands `cube:help`, `cube:hello-world`, `key:generate`,
+   `make:migration`, `migrate:migrate`, `migrate:rollback`, `models:generate` and `web:serve`,
+   with their tests. The source-writing commands find the project above the binary
+   (`<Assembly>.csproj`, its `RootNamespace`), or take `--directory` and `--namespace`. Left for
+   their own steps: `cache:clear`, `cube:dispatch`, the queue, routine and websocket commands,
+   `unix:serve`, `make:openapi`, the DTO commands and `models:to-types`.
 6. **Security**: sessions, authentication, CSRF, uploads, static files.
 7. **Websockets, queues, scheduler.**
 8. **Descriptor projections**: OpenAPI, TypeScript types, `ModelAPI`, DTOs.
