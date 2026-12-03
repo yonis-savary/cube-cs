@@ -18,6 +18,21 @@ public class ScopeTests
     }
 
     [Fact]
+    public void BeginOpensAChildScopeUntilDisposed()
+    {
+        var before = Scope.Current;
+
+        var ending = Scope.Begin();
+        var inside = Scope.Current;
+        inside.Provide(new ScopedValue("begun"));
+        ending.Dispose();
+
+        Assert.NotSame(before, inside);
+        Assert.Same(before, Scope.Current);
+        Assert.Null(Scope.Current.Find(typeof(ScopedValue)));
+    }
+
+    [Fact]
     public void ApplicationIsTheCurrentScopeOutsideAnyRun()
     {
         Assert.True(Scope.Current.IsApplication);

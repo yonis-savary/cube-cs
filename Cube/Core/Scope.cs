@@ -56,6 +56,14 @@ public sealed class Scope
         return true;
     });
 
+    // For a lifetime no callback can wrap, such as a test from its constructor to its Dispose()
+    public static IDisposable Begin()
+    {
+        var previous = current.Value;
+        current.Value = new Scope(Current);
+        return new Ending(previous);
+    }
+
     public T Provide<T>(T instance) where T : notnull
     {
         Provide(typeof(T), instance);
@@ -95,5 +103,10 @@ public sealed class Scope
     {
         lock (instancesLock)
             return instances.TryGetValue(type, out instance!);
+    }
+
+    sealed class Ending(Scope? previous) : IDisposable
+    {
+        public void Dispose() => current.Value = previous;
     }
 }
