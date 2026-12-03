@@ -45,6 +45,7 @@ public sealed class QueueDriverTests(TestDatabases databases) : IClassFixture<Te
     public void ADelayedItemComesOnceDue(string driver)
     {
         var queueDriver = Create(driver, databases);
+        Assert.Null(queueDriver.Next(queue));                   // connects first: a connection opened by Push() could outlast the delay
         var item = new QueuedItem("retry", 3, DateTimeOffset.UtcNow.AddMilliseconds(-5));
         queueDriver.Push(queue, item with { AvailableAt = DateTimeOffset.UtcNow.AddMilliseconds(300) });
 

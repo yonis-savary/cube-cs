@@ -49,11 +49,14 @@ public sealed class CacheDriverTests
 
     [Theory]
     [MemberData(nameof(Drivers))]
-    public async Task ConcurrentIncrementsAreNotLost(string driver)
+    public void ConcurrentIncrementsAreNotLost(string driver)
     {
         var cacheDriver = TestCaches.Create(driver);
 
-        await Task.WhenAll(Enumerable.Range(0, 50).Select(_ => Task.Run(() => cacheDriver.Increment("hits", 1, Cache.DefaultTimeToLive), TestContext.Current.CancellationToken)));
+        // Threads of their own: 50 pool threads blocked on synchronous Redis calls starve the pool the client needs to answer them
+        var threads = Enumerable.Range(0, 50).Select(_ => new Thread(() => cacheDriver.Increment("hits", 1, Cache.DefaultTimeToLive))).ToList();
+        threads.ForEach(thread => thread.Start());
+        threads.ForEach(thread => thread.Join());
 
         Assert.Equal("50", cacheDriver.Get("hits"));
     }
