@@ -839,10 +839,14 @@ override `Scope` or `Name` to choose them. `Manual` is printed by `cube:help <id
 | `cube:queue -q <queue> [--flush]` | processes a queue until stopped, or empties it |
 | `cube:hello-world` | prints `Hello World !` |
 | `key:generate` | prints a random `APP_KEY` |
+| `make:dto <sample> --name <Record>` | writes C# records from a JSON sample (file, URL or JSON text) |
+| `make:integration <document>` | writes a typed client and its records from an OpenAPI 3 document |
 | `make:migration <Name>` | writes an empty `M<yyyy_MM_dd_HHmmss>_<Name>` migration in `Migrations/` |
+| `make:openapi` | writes the OpenAPI document of the routes to `Storage/openapi.json` |
 | `migrate:migrate [-s]` | applies the pending migrations, then runs `models:generate` out of production unless `--skip-generation` |
 | `migrate:rollback [--steps=1] [-s]` | reverts the last migrations, then regenerates the models the same way |
 | `models:generate` | writes one `.g.cs` model per table in `Models/` |
+| `models:to-types` | writes a TypeScript type per model to `Storage/cube-types.ts` |
 | `routine:generate` | prints the crontab line running `routine:launch` |
 | `routine:launch` | starts the scheduled tasks due now, each in its own process |
 | `routine:run <class> <method> [--without-lock]` | runs one scheduled task |
@@ -1324,6 +1328,175 @@ A connection to a path no channel answers gets `404`, one from a refused origin 
 reaches the clients connected to the same process: several instances of the application need a
 relay, not ported yet.
 
+## What step 8 provides
+
+### Factories
+
+`Product.Factory()` makes models with fake values (Bogus), one per field, respecting its type,
+length and uniqueness. A class extending `ModelFactory<TModel>` is discovered and replaces the
+generic one, to give some fields realistic values:
+
+```csharp
+public sealed class AgencyFactory : ModelFactory<Agency>
+{
+    protected override IReadOnlyDictionary<string, object?> Definition(Faker faker) =>
+        new Dictionary<string, object?> { ["city"] = faker.PickRandom("Lyon", "Nantes", "Lille") };
+}
+
+var draft = Product.Factory().Make();                                   // not saved
+var desk = Product.Factory().Create(new Dictionary<string, object?> { ["name"] = "Desk" });
+var lyon = Agency.Factory().With("products").Create();                 // saved with a saved product
+var same = Product.Factory().WithSeed(42).Make();                       // the same values on every run
+```
+
+`Bogus` declares a `Database` type: alias it (`using Faker = Bogus.Faker;`) rather than importing
+the whole namespace next to `Cube.Data.Sql`.
+
+### Resources
+
+A resource is how a model leaves the API when its raw fields are not the right shape. It is
+injected like any service, and `Of()` presents one model or many:
+
+```csharp
+public sealed class ProductResource : ModelResource<Product>
+{
+    public override object ToOutput(Product product) => new
+    {
+        id = product.Id,
+        label = product.Name.ToUpperInvariant(),
+        available = product.InStock,
+    };
+}
+
+Route.Get("/products/{id}", (Request request, Product product, ProductResource resource) => resource.Of(product));
+```
+
+### OpenAPI
+
+`make:openapi` writes an OpenAPI 3.1 document describing every route, to `Storage/openapi.json`
+unless `OpenApiConfiguration(outputFile, title, version, securityScheme)` says otherwise. It reads
+what the router already knows:
+
+| From | Gives |
+|---|---|
+| a typed slug `{int:id}` | its schema, a custom pattern for a regex |
+| an untyped slug | the schema of the callback parameter receiving it, the primary key for a model |
+| the rules of the `Request` subclass | the JSON body of a `POST`, `PUT` or `PATCH` route, the query parameters otherwise, and a `422` |
+| a model slug | a `404` |
+| the return type | `void` or `Task`: `204`; a model: its schema, plus `204` when nullable; another type: its schema by reflection; `Response` or `object`: nothing |
+| response attributes | of the middlewares, then the class, then the method, a later one replacing the same status |
+
+Attributes describe what the code cannot say:
+
+```csharp
+[Endpoint("Store a product", OperationId = "storeProduct")]
+[ModelResponse(typeof(Product), Status = StatusCode.Created, With = ["agency"])]
+public Response Store(StoreProductRequest request) => ...;
+
+[ResourceResponse(typeof(ProductResource), IsArray = true)]
+public Response List(Request request) => ...;
+
+[RawBody("text/csv")]
+[RawResponse(Status = StatusCode.Unauthorized, Json = """{"error": "expired"}""")]
+public Response Import(Request request) => ...;
+```
+
+| Attribute | Does |
+|---|---|
+| `Endpoint(summary)` | the summary, `Description` and `OperationId` (camelCase of the summary by default) |
+| `Hidden` | leaves the method or class out |
+| `ModelResponse(type)` | a model, `IsArray`, with the relations of `With` loaded |
+| `ResourceResponse(type)` | a resource, its schema and example made from the factory's model |
+| `ObjectResponse(type)` | any type, described by reflection |
+| `RawResponse` | a JSON example (`Json` or `File`), or a binary body for another `MimeType` |
+| `NoContentResponse(description)` | a `204` |
+| `RawBody(mimeType)` | a binary request body |
+| `NullableKeys(...)`, `OptionalKeys(...)` | on a resource: keys its example does not show as nullable or optional, `*` for array items (`lines.*.note`) |
+
+Each model reached gets a component schema, with an example from its factory. Routes without
+methods, `[Hidden]` routes, `Route.File()` and lambdas without `[Endpoint]` are left out and
+listed in the command output. Two operations with the same `operationId` stop the generation.
+`new BearerToken()` or `new ApiToken(headerName)` as `securityScheme` declares the authentication.
+
+### TypeScript types
+
+`models:to-types` writes a TypeScript type per model to `Storage/cube-types.ts`, or to the file of
+`ToTypesConfiguration(outputFile)`:
+
+```ts
+export type Product = {
+    id: number
+    name: string
+    price?: string
+    release_date?: string
+    agency_id?: number
+    agency?: Agency
+}
+export type Products = Array<Product>
+```
+
+Decimals and dates are strings, as in the JSON Cube writes. A nullable field and a `HasMany` are
+optional, a `HasOne` is optional when its key is nullable.
+
+### Records from a JSON sample
+
+`make:dto` turns a payload you receive into C# records, read by `System.Text.Json`:
+
+```sh
+./App make:dto https://api.shop.test/orders/1 --name Order --header "Authorization: Bearer abc"
+./App make:dto '{"id": 4, "customer": {"name": "Ada"}}' --name Order -d Integration/Dtos
+```
+
+```csharp
+public sealed record Order(
+    [property: JsonPropertyName("id")] long? Id,
+    [property: JsonPropertyName("customer")] OrderCustomer? Customer);
+
+var order = JsonSerializer.Deserialize<Order>(json);
+```
+
+Each nested object gets its own record, named after its parent and its key (`OrderCustomer`,
+`OrderCustomerAddress`). Every property is nullable, since a sample shows one value of each key.
+The records go to `Integration/Dtos` in your project unless `--directory` and `--namespace` say
+otherwise.
+
+### Clients from an OpenAPI document
+
+`make:integration` reads an OpenAPI 3 document (a file or a URL) and writes a typed client:
+
+```sh
+./App make:integration https://api.pets.test/openapi.json --client-name PetStore
+```
+
+| Written | Holds |
+|---|---|
+| `Refs/Output/*.cs` | a record per object schema, to read responses (`writeOnly` properties left out) |
+| `Refs/Input/*.cs` | a record per schema a request sends (`readOnly` left out), an optional property left null is not sent |
+| `Http/Requests`, `Http/Responses` | the inline bodies and the query strings of each operation |
+| `PetStoreConfiguration.cs` | the URL, the server variables and one credential per security scheme |
+| `PetStoreClient.cs` | one async method per operation |
+
+```csharp
+var client = new PetStoreClient(new PetStoreConfiguration(apiKey: "secret"));
+var pets = await client.ListPetsAsync(new ListPetsRequest(Limit: 20));
+var created = await client.CreatePetAsync(new Refs.Input.Pet("Rex"));
+using var deleted = await client.DeletePetAsync(7);                    // no JSON answer: the HttpResponseMessage
+```
+
+The client is injected like any service, its configuration resolved from yours. A JSON answer that
+is not a success throws an `HttpRequestException` carrying its status. Its second constructor
+parameter, an `HttpMessageHandler`, lets a test answer in place of the API.
+
+| Option | Does |
+|---|---|
+| `--endpoint <operationId or "METHOD /path">` | only this operation and the schemas it uses (repeatable) |
+| `--lenient` | every property optional and nullable, whatever the document requires |
+| `--client-name <Name>` | `<Name>Client`, `<Name>Configuration`, the last segment of the namespace by default |
+| `--header "Name: value"` | sent when fetching the document |
+
+The default directory is `Integration/<document title>`. `oauth2` and `openIdConnect` schemes are
+not run: the configured credential is sent as a bearer token.
+
 ## Differences from Cube PHP
 
 | Cube PHP | cube-cs |
@@ -1358,7 +1531,7 @@ relay, not ported yet.
 | loading an unknown relation logs an error | throws, listing the relations of the model |
 | a `HasOne` bound with an unsaved model fails on `reload()` | saved after its owner |
 | `limit()`, `FieldComparaison` | `WithLimit()`, `FieldComparison` |
-| `DateTimeConfiguration`, `ping()`, `keepAlive()`, `fromPDO()`, factories | not ported yet; the pool replaces the reconnection |
+| `DateTimeConfiguration`, `ping()`, `keepAlive()`, `fromPDO()` | not ported yet; the pool replaces the reconnection |
 | migration files returning an anonymous class, ordered by file name | classes extending `Migration`, ordered by `Name`, which defaults to the class name |
 | `RawSQLMigration` built with its scripts | an abstract `RawSqlMigration` answering `UpScript` and `DownScript` |
 | `setLoggingFunction()` on the migration manager | the `Logger` |
@@ -1370,7 +1543,7 @@ relay, not ported yet.
 | `Console::print()`, colors, prompts | `Terminal.Print()`, `PrintError()`, `Table()`; no colors, and no prompt: a missing argument aborts |
 | `Console::chooseApplication()` | the project found above the binary, or `--directory` and `--namespace` |
 | `web:serve` runs `php -S` | runs Kestrel in the same process |
-| `cube:dispatch`, `unix:serve`, OpenAPI, DTO, `models:to-types` | not ported yet: they come with their subsystems |
+| `cube:dispatch`, `unix:serve` | not ported yet: they come with their subsystems |
 | `configuration:cache`, `test` | dropped: nothing to cache, and `dotnet test` runs the tests |
 | `PHPGlobalSession` (PHP's own sessions, by default), `RedisSession` | `MemorySessionStore` by default, `DatabaseSessionStore`, `RedisSessionStore` |
 | `MemorySession`, a session per request | `new Session()` outside a request is that: nothing stored without a cookie |
@@ -1417,6 +1590,21 @@ relay, not ported yet.
 | `Channel::authorize()` with the PSR request | `Authorize()` with a `Request`, returning a `Task` |
 | `lockParams()`, `redirect()` | dropped: `GetPath()` builds a path, and the websocket origin is the application |
 | a refused origin or an unknown path closes the connection | answers `403` or `404` before the upgrade |
+| `ModelAPI` | not ported |
+| `$model::factory()`, Faker | `Product.Factory()`, Bogus; a discovered `ModelFactory<TModel>` subclass replaces the generic one |
+| `ModelResource::of()`, static | `Of()` on an injected resource |
+| `Cube\Data\OpenAPI`, `OpenAPIGenerator` | `Cube.Web.OpenApi`, `OpenApiGenerator`: it reads the routes |
+| `#[Nullable]`, `#[Optional]` on a resource | `[NullableKeys]`, `[OptionalKeys]`: `Nullable` would hide `System.Nullable` |
+| `#[ObjectResponse]` given a `DataToObject` class | `[ObjectResponse(typeof(T))]`, any type, described by reflection |
+| `#[RawResponse]` given a PHP array | `[RawResponse(Json = "...")]`, a JSON text |
+| closures are left out of the document | lambdas too, unless they carry `[Endpoint]` |
+| `models:to-types` names a type after its table, dates as `Date` | after its class, dates and decimals as `string`, as the JSON holds them |
+| `DataToObject`, `AutoDataToObject`, `#[ArrayOf]` | plain records read by `System.Text.Json`: nothing to inherit |
+| nested DTO classes in a sub-namespace per parent | records named after their parent and key, in one namespace: a namespace cannot share a type's name |
+| `make:dto` asks the sample and the name when missing | aborts: there are no prompts |
+| the generated client extends `HttpClient`, returns a `Response` for lists and scalars | a class over `System.Net.Http.HttpClient`, async, typed for every JSON answer |
+| an endpoint class extending the schema class | the schema record itself: a record is sealed |
+| server variable enums | strings in the configuration |
 
 ## Contributing
 

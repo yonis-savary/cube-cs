@@ -178,8 +178,8 @@ This is where the architecture simplifies the most. They run **inside the HTTP p
   JS) served as it is. No templating.
 - **Logger**: `Microsoft.Extensions.Logging`, the industry standard, shipped with ASP.NET. Its
   templated messages with a context map are what Cube's logger already does.
-- **Events, `ModelAPI`, OpenAPI, DTOs, `models:to-types`**: projections of the descriptor, to port
-  once models are stable.
+- **Events, OpenAPI, DTOs, `models:to-types`**: projections of the descriptor, to port once models
+  are stable. `ModelAPI` is not ported.
 
 ### 10. Tests and documentation
 
@@ -326,6 +326,10 @@ These come from reading the PHP source while porting step 4, not from running it
 | Event listeners | Discovered `EventListener` classes, registered on the default `EventDispatcher` |
 | Remember-me cookie | Returned explicitly: `Register(user, response)`, no cookie queued behind the caller's back |
 | Encryption format | Cube PHP's `v2:` (AES-256-GCM, HKDF key), without the legacy CBC decryption |
+| `ModelAPI` | Not ported |
+| DTOs | Plain records read by `System.Text.Json`, no base class |
+| Fake values | Bogus |
+| TypeScript dates | `string`, as the JSON holds them |
 
 ## Order
 
@@ -383,5 +387,9 @@ These come from reading the PHP source while porting step 4, not from running it
    validation, rate and size limits. Tested on the three engines and Redis (`compose.yml`). Left
    for later: a relay between instances for `Emit()`, and queue workers or the scheduler running
    in the web process.
-8. **Descriptor projections**: OpenAPI, TypeScript types, `ModelAPI`, DTOs.
+8. **Descriptor projections** — *done*: `ModelFactory<TModel>` on Bogus and `ModelResource<TModel>`;
+   `OpenApiGenerator` and `make:openapi`, reading the routes, request rules, return types and response
+   attributes, with model schemas and examples from the factories; `models:to-types`; `make:dto`
+   writing records from a JSON sample; `make:integration` writing input and output records and an
+   async client from an OpenAPI document, with their tests. Dropped: `ModelAPI`.
 9. **Documentation**, then NuGet.
