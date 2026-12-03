@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 using System.Text;
 using Cube.Data.Models;
 using Cube.Data.Sql.Queries;
@@ -91,6 +92,19 @@ public abstract class QueryBuilder
         DateTime { Kind: DateTimeKind.Utc } moment => DateTime.SpecifyKind(moment, DateTimeKind.Unspecified),
         _ => value,
     };
+
+    public virtual string Literal(object? value) => ToParameterValue(value) switch
+    {
+        null => "NULL",
+        bool boolean => boolean ? "TRUE" : "FALSE",
+        string text => QuoteText(text),
+        DateTime moment => QuoteText(moment.ToString("yyyy-MM-dd HH:mm:ss.FFFFFF", CultureInfo.InvariantCulture)),
+        DateOnly date => QuoteText(date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+        IFormattable number => number.ToString(null, CultureInfo.InvariantCulture),
+        var other => throw new ArgumentException($"Cannot write a [{other.GetType().Name}] as a SQL literal, expected a string, a number, a boolean or a date"),
+    };
+
+    protected virtual string QuoteText(string text) => $"'{text.Replace("'", "''")}'";
 
     public virtual object? ExecuteInsert(DbCommand command, string primaryKey)
     {

@@ -6,16 +6,31 @@ public static class TestSchema
 {
     public static void Reset(Database database)
     {
+        DropAllTables(database);
         foreach (var statement in Statements(database.Driver))
             database.Exec(statement);
     }
+
+    // Foreign key checks are switched off per connection, hence the pinned one
+    static void DropAllTables(Database database) => database.WithConnection(connection =>
+    {
+        var (listTables, disableChecks, enableChecks, cascade) = connection.Driver switch
+        {
+            DatabaseDrivers.Sqlite => ("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%'", "PRAGMA foreign_keys = OFF", "PRAGMA foreign_keys = ON", ""),
+            DatabaseDrivers.MySql => ("SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()", "SET FOREIGN_KEY_CHECKS = 0", "SET FOREIGN_KEY_CHECKS = 1", ""),
+            _ => ("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema()", "SELECT 1", "SELECT 1", " CASCADE"),
+        };
+
+        connection.Exec(disableChecks);
+        foreach (var row in connection.Query(listTables))
+            connection.Exec($"DROP TABLE IF EXISTS {connection.Builder.Quote(Convert.ToString(row["name"])!)}{cascade}");
+        connection.Exec(enableChecks);
+    });
 
     static string[] Statements(string driver) => driver switch
     {
         DatabaseDrivers.Sqlite =>
         [
-            "DROP TABLE IF EXISTS product",
-            "DROP TABLE IF EXISTS agency",
             "CREATE TABLE agency (id INTEGER PRIMARY KEY AUTOINCREMENT, name VARCHAR(100) NOT NULL, city VARCHAR(100) NULL)",
             """
             CREATE TABLE product (
@@ -32,8 +47,6 @@ public static class TestSchema
         ],
         DatabaseDrivers.MySql =>
         [
-            "DROP TABLE IF EXISTS product",
-            "DROP TABLE IF EXISTS agency",
             "CREATE TABLE agency (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(100) NOT NULL, city VARCHAR(100) NULL)",
             """
             CREATE TABLE product (
@@ -51,8 +64,6 @@ public static class TestSchema
         ],
         DatabaseDrivers.Postgres =>
         [
-            "DROP TABLE IF EXISTS product",
-            "DROP TABLE IF EXISTS agency",
             "CREATE TABLE agency (id SERIAL PRIMARY KEY, name VARCHAR(100) NOT NULL, city VARCHAR(100) NULL)",
             """
             CREATE TABLE product (

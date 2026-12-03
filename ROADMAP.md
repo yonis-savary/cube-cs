@@ -124,8 +124,8 @@ it survives, and concurrent requests share it.
   `Supports(driver)` as today.
 - **Each engine adds a dependency**: `Microsoft.Data.Sqlite`, `MySqlConnector`, `Npgsql`. The .NET
   standard library has no driver.
-- **Still to port**: joins, transactions (nested, as in `Database`), migration dry runs
-  (`DryRunPlan`) and `Migration\Plan`.
+- **Ported in steps 3 and 4**: joins, nested transactions, migration dry runs (`DryRunPlan`) and
+  `Migration\Plan` for the three engines.
 - **Decimals must be coerced on the way out**: `Microsoft.Data.Sqlite` binds a `decimal` as `TEXT`.
   cube-cs converts it to `double` in `SqliteBuilder`.
 - **A class must not be named after its namespace.** A `Database` class inside `Cube.Data.Database`
@@ -273,6 +273,24 @@ The five below come from reading the PHP source while porting step 3, not from r
 - **`UPDATE ... LIMIT` is rendered for every engine**, while only MySQL accepts it (and SQLite when
   compiled for it). The same goes for the multi-table `UPDATE a, b` of a joined update.
 
+These come from reading the PHP source while porting step 4, not from running it.
+
+- **`PostgreSQL::alterColumn()` renders `ALTER COLUMN x SERIAL`** for an auto-increment primary
+  key, which Postgres refuses: `SERIAL` only exists in a column definition. cube-cs alters the type
+  to `INTEGER`, which keeps the sequence as the default.
+- **The Postgres adapter generates a `DECIMAL` column as a float**: Postgres reports it as
+  `numeric`, which `SQLITE_TYPES` maps to `FLOAT`.
+- **The Postgres adapter finds a primary key only by a default naming an `id_seq` sequence**: a
+  key without a sequence (a uuid, a code) is missed, and so is a sequence named otherwise. cube-cs
+  reads the `PRIMARY KEY` constraint.
+- **The SQLite adapter leaves stored generated columns out**: it keeps `hidden` 0 and 2 from
+  `PRAGMA table_xinfo`, while a `STORED` generated column is `hidden` 3.
+- **The MySQL plan wraps only a `JSON` default in parentheses**: MySQL, from its documentation,
+  also refuses a literal default on a `TEXT` column. cube-cs wraps both.
+- **The adapters read neither the length of a `VARCHAR` (SQLite, MySQL), nor the precision of a
+  `DECIMAL`, nor the `ON DELETE` of a foreign key**: a regenerated model loses them. cube-cs reads
+  them.
+
 ## Open leads
 
 - **SQLite inserts slower than PHP with persistent connections** (7.6 ms against 4.3 ms
@@ -314,7 +332,13 @@ The five below come from reading the PHP source while porting step 3, not from r
    resolver, a `Model` slug and `Param.Model()`/`Param.Exists()`, with their tests on the three
    engines (`compose.yml`). Left for later: `DateTimeConfiguration` (dates stay in UTC),
    `ModelFactory`, `ping()`/`keepAlive()` (the pool reconnects), and an async API.
-4. **Generation and migrations**: `models:generate` (`.g.cs`), `Migration\Plan`, `DryRunPlan`.
+4. **Generation and migrations** — *done*: `Plan` and its SQLite (table rebuild), MySQL and
+   Postgres implementations, `DryRunPlan`, `Migration` named by its class (`Name` can answer the
+   file name of a migration ported from Cube PHP), `RawSqlMigration`, `MigrationManager`, and
+   `ModelGenerator` writing one `partial` `.g.cs` model per table, with its tests on the three
+   engines. `Database.WithConnection()` pins a connection for the settings SQLite and MySQL hold
+   per connection. Left for step 5: the `models:generate`, `migrate`, `migration:create` and
+   `migration:rollback` commands.
 5. **CLI**: `Command`, `Args`, one binary for web and CLI.
 6. **Security**: sessions, authentication, CSRF, uploads, static files.
 7. **Websockets, queues, scheduler.**

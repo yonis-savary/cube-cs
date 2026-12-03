@@ -5,7 +5,7 @@ It keeps Cube's philosophy: registration derived from the code, typed configurat
 support without magic, and short readable code. It targets .NET 10.
 
 The project is at the proof-of-concept stage: [ROADMAP.md](./ROADMAP.md) describes what is planned
-and in which order. Steps 1 to 3, the kernel, HTTP and data, are done.
+and in which order. Steps 1 to 4, the kernel, HTTP, data, then generation and migrations, are done.
 
 ## Requirements
 
@@ -502,7 +502,9 @@ if (!result.IsSuccessful)
 A transaction nested in another becomes a savepoint: it rolls back alone. The transaction belongs
 to the async flow that opened it: a concurrent request on the same `Database` does not see it,
 and a task started inside the callback shares it. `DryRun(() => ...)` runs a callback without
-writing anything.
+writing anything. `WithConnection(database => ...)` runs a callback on a single connection, for a
+setting that holds per connection (`PRAGMA foreign_keys`, `SET FOREIGN_KEY_CHECKS`): a transaction
+opened inside it uses that connection.
 
 ### Queries
 
@@ -652,6 +654,135 @@ A model returned by a callback, alone or in a list, is written as JSON by `ToDic
 
 Another engine costs one class: extend `QueryBuilder` and answer `Supports(driver)`.
 
+## What step 4 provides
+
+### Migrations
+
+A migration is a class extending `Migration`. Its name is its identity and its order: name it
+after its creation time, and `MigrationManager.CreateMigration()` writes an empty one this way.
+
+```csharp
+public sealed class M2026_03_01_120000_CreateSupplier : Migration
+{
+    public override void Up(Plan plan, Database database) =>
+        plan.Create("supplier", [
+            ModelField.Id(),
+            ModelField.String("name", 100).NotNull().Unique(),
+            ModelField.Boolean("active").NotNull().Default(true),
+            ModelField.Integer("agency_id").References<Agency>("id").OnDeleteCascade(),
+        ]);
+
+    public override void Down(Plan plan, Database database) => plan.DropTable("supplier");
+}
+```
+
+`MigrationManager` finds every class extending `Migration`, sorts them by `Name`, and records the
+applied ones in the `__cube_migration` table:
+
+```csharp
+var manager = new MigrationManager();                         // the ambient Database
+manager.ExecuteAllMigrations();                               // the number applied; throws FailedMigrationException
+manager.Rollback(2);                                          // reverts the last two, with Down()
+manager.ListPendingMigrations();
+
+MigrationManager.CreateMigration("CreateCourier", "App/Migrations", "App.Migrations");
+```
+
+Before it runs, each migration is played on a `DryRunPlan`: the plan checks every table, column
+and foreign key against the schema and the changes made before them, and writes nothing. A
+migration that fails there touches nothing. A migration that passes it then runs in a transaction:
+on SQLite and Postgres a failure rolls it back entirely, while MySQL commits before every schema
+change.
+
+A migration ported from Cube PHP keeps its file name, so that a database which applied it does not
+run it again:
+
+```csharp
+public sealed class CreateCarrier : Migration
+{
+    public override string Name => "2025_12_01_120000_create_carrier.php";
+
+    public override void Up(Plan plan, Database database) => plan.Create("carrier");
+}
+```
+
+A migration written in SQL extends `RawSqlMigration` and answers `UpScript`, and optionally
+`DownScript`.
+
+### Plans
+
+`Plan.ForDatabase(database)` answers the plan of the engine:
+
+| Method | Does |
+|---|---|
+| `Create(table, fields, additionalSql)` | creates the table, its foreign keys included; an `id` alone without fields |
+| `AddColumn(table, field)` | adds the column and its foreign key |
+| `AlterColumn(table, column, field)` | renames the column when the field has another name, then changes its type, nullability and default |
+| `AddForeignKey(table, column, foreignTable, foreignColumn, onDelete)` | adds a foreign key |
+| `AddUniqueIndex(table, columns)` | creates `idx_{table}_{columns}` |
+| `RenameField`, `RenameTable` | renames |
+| `DropColumn`, `DropConstraint`, `DropTable` | drops; `DropConstraint` also drops an index on SQLite |
+
+SQLite alters little in place: changing a column, adding a foreign key, dropping a column or a
+constraint rebuild the table, as SQLite documents. So does adding a column that `ADD COLUMN`
+refuses: unique, with an expression as default, or `NOT NULL` without a default. The
+rebuild keeps the rows, the indexes, the triggers and the autoincrement sequence, runs with foreign
+keys off, then checks they still hold. Inside a transaction of your own it refuses to run while
+foreign keys are enforced, since dropping the old table would cascade.
+
+A `DEFAULT` is written as a literal for the engine, never as a bound parameter. MySQL takes a
+default on a `JSON` or `TEXT` column only as an expression: the plan puts it in parentheses.
+
+### Model generation
+
+`ModelGenerator` reads the schema of a database and writes one `partial` model per table:
+
+```csharp
+ModelGenerator.GenerateInto("App/Models", "App.Models");      // Agency.g.cs, Product.g.cs...
+```
+
+`Product.g.cs` is rewritten entirely on every generation, and anything hand-written goes in
+`Product.cs`, the other half of the same `partial class`:
+
+```csharp
+// <auto-generated />
+#nullable enable
+
+public partial class Product : Model<Product>, IModelDescriptor
+{
+    public static string Table => "product";
+
+    public static string? PrimaryKey => "id";
+
+    public static IReadOnlyDictionary<string, ModelField> Fields { get; } = ModelField.Collect(
+        ModelField.Id(),
+        ModelField.String("name", 100).NotNull(),
+        ModelField.Decimal("price", 10, 2),
+        ModelField.Boolean("in_stock").NotNull().Default(true),
+        ModelField.Integer("agency_id").References<Agency>("id").OnDeleteSetNull());
+
+    public long Id { get => Get<long>("id"); set => Set("id", value); }
+
+    public string Name { get => Get<string>("name"); set => Set("name", value); }
+
+    public decimal? Price { get => Get<decimal?>("price"); set => Set("price", value); }
+
+    // ...
+
+    public HasOne<Agency> Agency => HasOne<Agency>("_agency_id", "agency_id", "id");
+}
+```
+
+- **Relations keep the names Cube PHP generates**, so that `With()` and the JSON keys stay the
+  same in a ported application: a `HasOne` is named after its column with a leading `_`
+  (`_agency_id`), a `HasMany` after the referencing class without the owner's name, in the plural
+  (`AgencyUser` on `User` gives `agencies`).
+- **Properties are in PascalCase.** A `HasOne` property drops the `_id` of its column. A name
+  taken by the class, a column or a member of `Model` gets a suffix: `Value` for a column (a
+  `data` column gives `DataValue`), `Relation` for a relation.
+- The migration table is left out. The generator reads lengths, decimal precisions, defaults
+  (literals and expressions), generated columns and the `ON DELETE` of foreign keys.
+
 ## Differences from Cube PHP
 
 | Cube PHP | cube-cs |
@@ -687,6 +818,12 @@ Another engine costs one class: extend `QueryBuilder` and answer `Supports(drive
 | a `HasOne` bound with an unsaved model fails on `reload()` | saved after its owner |
 | `limit()`, `FieldComparaison` | `WithLimit()`, `FieldComparison` |
 | `DateTimeConfiguration`, `ping()`, `keepAlive()`, `fromPDO()`, factories | not ported yet; the pool replaces the reconnection |
+| migration files returning an anonymous class, ordered by file name | classes extending `Migration`, ordered by `Name`, which defaults to the class name |
+| `RawSQLMigration` built with its scripts | an abstract `RawSqlMigration` answering `UpScript` and `DownScript` |
+| `setLoggingFunction()` on the migration manager | the `Logger` |
+| `MigrationManagerConfiguration::$directoryName` | not needed: migrations are discovered |
+| `models:generate` rewrites `Product.php`, keeping its methods without `#[Generated]` | `Product.g.cs` is rewritten entirely, hand-written code lives in `Product.cs` |
+| a `@property` docblock per field | a typed property, nullable when the column is |
 
 ## Contributing
 

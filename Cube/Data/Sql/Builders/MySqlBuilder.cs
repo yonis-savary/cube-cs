@@ -27,6 +27,9 @@ public sealed class MySqlBuilder : QueryBuilder
             UseAffectedRows = true,
         }.ConnectionString);
 
+    // Out of NO_BACKSLASH_ESCAPES mode, MySQL reads a backslash inside quotes as an escape character
+    protected override string QuoteText(string text) => $"'{text.Replace("\\", "\\\\").Replace("'", "''")}'";
+
     public override SqlStatement HasTable(string table) =>
         new("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = @p0", [table]);
 

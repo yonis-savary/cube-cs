@@ -11,7 +11,7 @@ public sealed class Database : Component<Database>, IHasDefaultInstance<Database
 {
     readonly DbDataSource dataSource;
     readonly IDisposable? keeperConnection;
-    readonly AsyncLocal<OpenTransaction?> transaction = new();
+    readonly AsyncLocal<PinnedConnection?> pinned = new();
     readonly AsyncLocal<bool> dryRunMode = new();
 
     public Database(
@@ -52,7 +52,7 @@ public sealed class Database : Component<Database>, IHasDefaultInstance<Database
 
     public QueryBuilder Builder { get; }
 
-    public bool IsInTransaction => transaction.Value is not null;
+    public bool IsInTransaction => pinned.Value?.Transaction is not null;
 
     public bool IsDryRun => dryRunMode.Value;
 
@@ -124,8 +124,33 @@ public sealed class Database : Component<Database>, IHasDefaultInstance<Database
         return true;
     }, enable);
 
+    public T WithConnection<T>(Func<Database, T> callback)
+    {
+        if (pinned.Value is not null)
+            return callback(this);
+
+        using var connection = dataSource.OpenConnection();
+        pinned.Value = new PinnedConnection(connection);
+        try
+        {
+            return callback(this);
+        }
+        finally
+        {
+            pinned.Value = null;
+        }
+    }
+
+    public void WithConnection(Action<Database> callback) => WithConnection(database =>
+    {
+        callback(database);
+        return true;
+    });
+
     public T Transaction<T>(Func<Database, T> callback) =>
-        transaction.Value is { } open ? RunInSavepoint(open, callback) : RunInTransaction(callback);
+        pinned.Value is { Transaction: not null } open
+            ? RunInSavepoint(open, callback)
+            : WithConnection(_ => RunInTransaction(pinned.Value!, callback));
 
     public void Transaction(Action<Database> callback) => Transaction(database =>
     {
@@ -149,11 +174,11 @@ public sealed class Database : Component<Database>, IHasDefaultInstance<Database
         dataSource.Dispose();
     }
 
-    T RunInTransaction<T>(Func<Database, T> callback)
+    T RunInTransaction<T>(PinnedConnection open, Func<Database, T> callback)
     {
-        using var connection = dataSource.OpenConnection();
-        using var started = connection.BeginTransaction();
-        transaction.Value = new OpenTransaction(connection, started);
+        using var started = open.Connection.BeginTransaction();
+        open.Transaction = started;
+        open.Depth = 1;
 
         try
         {
@@ -168,25 +193,25 @@ public sealed class Database : Component<Database>, IHasDefaultInstance<Database
         }
         finally
         {
-            transaction.Value = null;
+            open.Transaction = null;
         }
     }
 
-    T RunInSavepoint<T>(OpenTransaction open, Func<Database, T> callback)
+    T RunInSavepoint<T>(PinnedConnection open, Func<Database, T> callback)
     {
         var savepoint = $"cube_savepoint_{open.Depth}";
-        open.Transaction.Save(savepoint);
+        open.Transaction!.Save(savepoint);
         open.Depth++;
 
         try
         {
             var value = callback(this);
-            open.Transaction.Release(savepoint);
+            open.Transaction!.Release(savepoint);
             return value;
         }
         catch (Exception cause)
         {
-            RollBack(() => open.Transaction.Rollback(savepoint), cause);
+            RollBack(() => open.Transaction!.Rollback(savepoint), cause);
             throw;
         }
         finally
@@ -210,7 +235,7 @@ public sealed class Database : Component<Database>, IHasDefaultInstance<Database
 
     T Run<T>(SqlStatement statement, Func<DbCommand, T> action)
     {
-        if (transaction.Value is { } open)
+        if (pinned.Value is { } open)
         {
             using var command = CreateCommand(open.Connection, open.Transaction, statement);
             return action(command);
@@ -237,12 +262,12 @@ public sealed class Database : Component<Database>, IHasDefaultInstance<Database
         Bunch.FromExtends<QueryBuilder>().First(builder => builder.Supports(driver))
             ?? throw new InvalidOperationException($"Could not find a query builder for the [{driver}] driver: extend QueryBuilder and answer Supports(\"{driver}\")");
 
-    sealed class OpenTransaction(DbConnection connection, DbTransaction transaction)
+    sealed class PinnedConnection(DbConnection connection)
     {
         public DbConnection Connection { get; } = connection;
 
-        public DbTransaction Transaction { get; } = transaction;
+        public DbTransaction? Transaction { get; set; }
 
-        public int Depth { get; set; } = 1;
+        public int Depth { get; set; }
     }
 }
