@@ -11,7 +11,10 @@ What is left to build in cube-cs, features first, then tests.
   own process.
 - **Queue workers and the scheduler inside the web process**, next to the `cube:queue` and
   `routine:launch` commands.
-- **An async API** for `Database` and `Query`.
+- **An async API** for `Database` and `Query`, and for the cache and queue drivers. Their Redis
+  drivers block a thread per call, and StackExchange.Redis needs the thread pool to send the
+  calls waiting for the connection: under load, requests blocked on the cache starve the pool and
+  time out together (`RedisTimeoutException`).
 - **Documentation**: one page per subsystem in `docs/`, following the rules of Cube's, out of the
   README.
 - **NuGet**: a GitHub Action running `dotnet pack`, once the API is stable.
