@@ -1,0 +1,184 @@
+using System.Text;
+using System.Text.Json;
+using Cube.Data.Models;
+using Cube.Helpers;
+using Microsoft.AspNetCore.Http;
+
+namespace Cube.Web.Http;
+
+public sealed class Response
+{
+    static readonly JsonSerializerOptions JsonOptions = new() { Converters = { new ModelJsonConverter() } };
+
+    readonly Dictionary<string, string> headers = new(StringComparer.OrdinalIgnoreCase);
+    bool corsDefined;
+
+    public Response(int status = StatusCode.NoContent, string? body = null, IReadOnlyDictionary<string, string>? headers = null)
+    {
+        Status = status;
+        Body = body ?? "";
+        WithHeaders(headers ?? new Dictionary<string, string>());
+    }
+
+    public int Status { get; }
+
+    public string Body { get; }
+
+    public IReadOnlyDictionary<string, string> Headers => headers;
+
+    public bool IsOk => Status / 100 == 2;
+
+    public static Response FromContent(int status, object? content = null) =>
+        content is null or string
+            ? new(status, (string?)content)
+            : Json(content, status);
+
+    public static Response Json(object? value, int status = StatusCode.Ok) =>
+        new(status, JsonSerializer.Serialize(value, JsonOptions), new Dictionary<string, string> { ["Content-Type"] = "application/json" });
+
+    public static Response Text(string value, int status = StatusCode.Ok) =>
+        new(status, value, new Dictionary<string, string> { ["Content-Type"] = "text/plain; charset=utf-8" });
+
+    public static Response Html(string value, int status = StatusCode.Ok) =>
+        new(status, value, new Dictionary<string, string> { ["Content-Type"] = "text/html; charset=utf-8" });
+
+    public static Response FromThrowable(Exception exception)
+    {
+        var message = EnvironmentHelpers.IsDebug()
+            ? $"Internal Server Error\n\n{exception.GetType().FullName}: {exception.Message}\n{exception.StackTrace}"
+            : "Internal Server Error";
+
+        return Text(message, StatusCode.InternalServerError);
+    }
+
+    public static Response Continue(object? content = null) => FromContent(StatusCode.Continue, content);
+    public static Response SwitchingProtocols(object? content = null) => FromContent(StatusCode.SwitchingProtocols, content);
+    public static Response Processing(object? content = null) => FromContent(StatusCode.Processing, content);
+    public static Response EarlyHints(object? content = null) => FromContent(StatusCode.EarlyHints, content);
+    public static Response Ok(object? content = null) => FromContent(StatusCode.Ok, content);
+    public static Response Created(object? content = null) => FromContent(StatusCode.Created, content);
+    public static Response Accepted(object? content = null) => FromContent(StatusCode.Accepted, content);
+    public static Response NonAuthoritativeInformation(object? content = null) => FromContent(StatusCode.NonAuthoritativeInformation, content);
+    public static Response NoContent() => new();
+    public static Response ResetContent(object? content = null) => FromContent(StatusCode.ResetContent, content);
+    public static Response PartialContent(object? content = null) => FromContent(StatusCode.PartialContent, content);
+    public static Response MultiStatus(object? content = null) => FromContent(StatusCode.MultiStatus, content);
+    public static Response AlreadyReported(object? content = null) => FromContent(StatusCode.AlreadyReported, content);
+    public static Response ImUsed(object? content = null) => FromContent(StatusCode.ImUsed, content);
+    public static Response MultipleChoices(object? content = null) => FromContent(StatusCode.MultipleChoices, content);
+    public static Response MovedPermanently(string location) => Redirect(StatusCode.MovedPermanently, location);
+    public static Response Found(string location) => Redirect(StatusCode.Found, location);
+    public static Response SeeOther(string location) => Redirect(StatusCode.SeeOther, location);
+    public static Response NotModified(object? content = null) => FromContent(StatusCode.NotModified, content);
+    public static Response UseProxy(object? content = null) => FromContent(StatusCode.UseProxy, content);
+    public static Response Unused(object? content = null) => FromContent(StatusCode.Unused, content);
+    public static Response TemporaryRedirect(string location) => Redirect(StatusCode.TemporaryRedirect, location);
+    public static Response PermanentRedirect(string location) => Redirect(StatusCode.PermanentRedirect, location);
+    public static Response BadRequest(object? content = null) => FromContent(StatusCode.BadRequest, content);
+    public static Response Unauthorized(object? content = null) => FromContent(StatusCode.Unauthorized, content);
+    public static Response PaymentRequired(object? content = null) => FromContent(StatusCode.PaymentRequired, content);
+    public static Response Forbidden(object? content = null) => FromContent(StatusCode.Forbidden, content);
+    public static Response NotFound(object? content = null) => FromContent(StatusCode.NotFound, content);
+    public static Response MethodNotAllowed(object? content = null) => FromContent(StatusCode.MethodNotAllowed, content);
+    public static Response NotAcceptable(object? content = null) => FromContent(StatusCode.NotAcceptable, content);
+    public static Response ProxyAuthenticationRequired(object? content = null) => FromContent(StatusCode.ProxyAuthenticationRequired, content);
+    public static Response RequestTimeout(object? content = null) => FromContent(StatusCode.RequestTimeout, content);
+    public static Response Conflict(object? content = null) => FromContent(StatusCode.Conflict, content);
+    public static Response Gone(object? content = null) => FromContent(StatusCode.Gone, content);
+    public static Response LengthRequired(object? content = null) => FromContent(StatusCode.LengthRequired, content);
+    public static Response PreconditionFailed(object? content = null) => FromContent(StatusCode.PreconditionFailed, content);
+    public static Response ContentTooLarge(object? content = null) => FromContent(StatusCode.ContentTooLarge, content);
+    public static Response UriTooLong(object? content = null) => FromContent(StatusCode.UriTooLong, content);
+    public static Response UnsupportedMediaType(object? content = null) => FromContent(StatusCode.UnsupportedMediaType, content);
+    public static Response RangeNotSatisfiable(object? content = null) => FromContent(StatusCode.RangeNotSatisfiable, content);
+    public static Response ExpectationFailed(object? content = null) => FromContent(StatusCode.ExpectationFailed, content);
+    public static Response ImATeapot(object? content = null) => FromContent(StatusCode.ImATeapot, content);
+    public static Response MisdirectedRequest(object? content = null) => FromContent(StatusCode.MisdirectedRequest, content);
+    public static Response UnprocessableContent(object? content = null) => FromContent(StatusCode.UnprocessableContent, content);
+    public static Response Locked(object? content = null) => FromContent(StatusCode.Locked, content);
+    public static Response FailedDependency(object? content = null) => FromContent(StatusCode.FailedDependency, content);
+    public static Response TooEarly(object? content = null) => FromContent(StatusCode.TooEarly, content);
+    public static Response UpgradeRequired(object? content = null) => FromContent(StatusCode.UpgradeRequired, content);
+    public static Response PreconditionRequired(object? content = null) => FromContent(StatusCode.PreconditionRequired, content);
+    public static Response TooManyRequests(object? content = null) => FromContent(StatusCode.TooManyRequests, content);
+    public static Response RequestHeaderFieldsTooLarge(object? content = null) => FromContent(StatusCode.RequestHeaderFieldsTooLarge, content);
+    public static Response UnavailableForLegalReasons(object? content = null) => FromContent(StatusCode.UnavailableForLegalReasons, content);
+    public static Response InternalServerError(object? content = null) => FromContent(StatusCode.InternalServerError, content);
+    public static Response NotImplemented(object? content = null) => FromContent(StatusCode.NotImplemented, content);
+    public static Response BadGateway(object? content = null) => FromContent(StatusCode.BadGateway, content);
+    public static Response ServiceUnavailable(object? content = null) => FromContent(StatusCode.ServiceUnavailable, content);
+    public static Response GatewayTimeout(object? content = null) => FromContent(StatusCode.GatewayTimeout, content);
+    public static Response HttpVersionNotSupported(object? content = null) => FromContent(StatusCode.HttpVersionNotSupported, content);
+    public static Response VariantAlsoNegotiates(object? content = null) => FromContent(StatusCode.VariantAlsoNegotiates, content);
+    public static Response InsufficientStorage(object? content = null) => FromContent(StatusCode.InsufficientStorage, content);
+    public static Response LoopDetected(object? content = null) => FromContent(StatusCode.LoopDetected, content);
+    public static Response NotExtended(object? content = null) => FromContent(StatusCode.NotExtended, content);
+    public static Response NetworkAuthenticationRequired(object? content = null) => FromContent(StatusCode.NetworkAuthenticationRequired, content);
+
+    static Response Redirect(int status, string location) =>
+        new Response(status).WithHeaders(new Dictionary<string, string> { ["Location"] = location });
+
+    public string? GetHeader(string name) => headers.GetValueOrDefault(name);
+
+    public Response WithHeaders(IReadOnlyDictionary<string, string> added)
+    {
+        foreach (var (name, value) in added)
+            headers[name] = value;
+
+        return this;
+    }
+
+    public Response WithDefaultHeaders(IReadOnlyDictionary<string, string> defaults)
+    {
+        foreach (var (name, value) in defaults)
+            headers.TryAdd(name, value);
+
+        return this;
+    }
+
+    public Response WithClientCaching(int timeToLive) =>
+        WithHeaders(new Dictionary<string, string> { ["Cache-Control"] = $"max-age={timeToLive}" });
+
+    public Response WithCorsHeaders(Request request, IEnumerable<string>? allowedMethods = null, CorsConfiguration? configuration = null)
+    {
+        configuration ??= CorsConfiguration.Resolve();
+        corsDefined = true;
+
+        // The answer depends on the Origin header: a cache must not serve it to another origin
+        var dependsOnOrigin = !configuration.AllowsAnyOrigin && configuration.AllowedOrigins.Count > 0;
+        if (dependsOnOrigin)
+            headers["Vary"] = string.Join(", ", (GetHeader("Vary") ?? "")
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Append("Origin")
+                .Distinct(StringComparer.OrdinalIgnoreCase));
+
+        if (configuration.GetAllowedOrigin(request.GetHeader("Origin")) is not { } origin)
+            return this;
+
+        var methods = allowedMethods?.ToArray() ?? [];
+        WithHeaders(new Dictionary<string, string>
+        {
+            ["Access-Control-Allow-Origin"] = origin,
+            ["Access-Control-Allow-Methods"] = methods.Length > 0 ? string.Join(", ", methods) : "*",
+            ["Access-Control-Allow-Headers"] = configuration.AllowHeaders,
+            ["Access-Control-Max-Age"] = configuration.MaxAge.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        });
+
+        if (configuration.AllowCredentials && !configuration.AllowsAnyOrigin)
+            headers["Access-Control-Allow-Credentials"] = "true";
+
+        return this;
+    }
+
+    public Response WithDefaultCorsHeaders(Request request) => corsDefined ? this : WithCorsHeaders(request);
+
+    public async Task WriteTo(HttpResponse http, CancellationToken cancellation = default)
+    {
+        http.StatusCode = Status;
+        foreach (var (name, value) in headers)
+            http.Headers[name] = value;
+
+        if (Body != "")
+            await http.Body.WriteAsync(Encoding.UTF8.GetBytes(Body), cancellation);
+    }
+}

@@ -1,0 +1,37 @@
+services:
+  mysql:
+    image: mysql:8.4
+    volumes:
+      - type: tmpfs
+        target: /var/lib/mysql
+        tmpfs:
+          size: 1073741824
+    ports:
+      - 127.0.0.1:${CUBE_TEST_MYSQL_PORT:-9911}:3306
+    environment:
+      MYSQL_ROOT_PASSWORD: ${CUBE_TEST_DATABASE_PASSWORD:-root}
+    # Without --skip-log-bin, every test database is kept in the binary log on the tmpfs for 30 days
+    command: ["--max-connections=500", "--skip-log-bin"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  postgres:
+    image: postgres:17
+    volumes:
+      - type: tmpfs
+        target: /var/lib/postgresql/data
+        tmpfs:
+          size: 1073741824
+    ports:
+      - 127.0.0.1:${CUBE_TEST_POSTGRES_PORT:-9912}:5432
+    environment:
+      POSTGRES_PASSWORD: ${CUBE_TEST_DATABASE_PASSWORD:-root}
+    command: ["postgres", "-c", "max_connections=500", "-c", "max_wal_size=128MB"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
+      interval: 2s
+      timeout: 5s
+      retries: 60

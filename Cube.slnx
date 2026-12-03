@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Cube/Cube.csproj" />
+  <Project Path="Cube.Tests/Cube.Tests.csproj" />
+</Solution>
