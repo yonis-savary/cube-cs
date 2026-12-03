@@ -361,8 +361,7 @@ These come from reading the PHP source while porting step 4, not from running it
    cookies against CSRF, `Upload` and `UploadRule`, `Response.File()`, `Route.File()`,
    `StaticServer`, `AssetServer` and the trusted proxies, with their tests on the three engines.
 6b. **Security, the rest**: `Cache`, `Event` (and the authentication events), `RememberMe`,
-   `encrypt`/`decrypt` on `AesGcm`, rate limiting, single sign-on, `UserStorage`, a Redis session
-   store.
+   `encrypt`/`decrypt` on `AesGcm`, rate limiting, single sign-on, `UserStorage`.
 7. **Storage, queues, scheduler, websockets** — *done*: `Storage` (confined paths, now the default
    destination of `Upload.Move()`), `JobQueue<TItem>` with JSON items, `RetryLater` and `OnError()`,
    the memory (default), database and Redis drivers (StackExchange.Redis), `cube:queue`;

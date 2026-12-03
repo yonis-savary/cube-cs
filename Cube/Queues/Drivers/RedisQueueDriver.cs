@@ -16,27 +16,16 @@ public sealed class RedisQueueDriver : IQueueDriver, IDisposable
         return #due
         """;
 
-    readonly Lazy<ConnectionMultiplexer> connection;
+    readonly RedisConnection connection;
 
-    public RedisQueueDriver(string? host = null, int port = 6379, string? password = null)
-    {
-        host ??= AppEnvironment.Instance.Get("QUEUE_REDIS_HOST", "redis");
-        if (string.IsNullOrEmpty(host))
-            throw new ArgumentException("RedisQueueDriver needs a host, given here or by the QUEUE_REDIS_HOST environment variable", nameof(host));
+    public RedisQueueDriver(string? host = null, int port = 6379, string? password = null) =>
+        connection = new RedisConnection("QUEUE", host, port, password);
 
-        Host = host;
-        Port = port;
-        password ??= AppEnvironment.Instance.Get("QUEUE_REDIS_PASSWORD") is { Length: > 0 } fromEnvironment ? fromEnvironment : null;
+    public string Host => connection.Host;
 
-        var options = new ConfigurationOptions { EndPoints = { { host, port } }, Password = password, AbortOnConnectFail = false };
-        connection = new Lazy<ConnectionMultiplexer>(() => ConnectionMultiplexer.Connect(options));
-    }
+    public int Port => connection.Port;
 
-    public string Host { get; }
-
-    public int Port { get; }
-
-    IDatabase Redis => connection.Value.GetDatabase();
+    IDatabase Redis => connection.Database;
 
     public void Push(string queue, QueuedItem item)
     {
@@ -59,11 +48,7 @@ public sealed class RedisQueueDriver : IQueueDriver, IDisposable
 
     public void Flush(string queue) => Redis.KeyDelete([queue, DelayedKey(queue)]);
 
-    public void Dispose()
-    {
-        if (connection.IsValueCreated)
-            connection.Value.Dispose();
-    }
+    public void Dispose() => connection.Dispose();
 
     static string DelayedKey(string queue) => $"{queue}:delayed";
 

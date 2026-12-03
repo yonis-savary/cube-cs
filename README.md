@@ -879,16 +879,18 @@ cookie cannot fixate a session.
 | `SessionConfiguration` option | Default | Does |
 |---|---|---|
 | `namespace` | `"cube"` | the namespace of `Session.Get()` and `Set()` |
-| `store` | `MemorySessionStore.Instance` | where sessions live: in the process, or `new DatabaseSessionStore()` |
+| `store` | `MemorySessionStore.Instance` | where sessions live: in the process, `new DatabaseSessionStore()` or `new RedisSessionStore()` |
 | `cookieName` | `"cube_session"` | the cookie holding the id, `HttpOnly`, on path `/` |
 | `sameSite` | `SameSiteMode.Lax` | its `SameSite` attribute |
 | `secureCookie` | `null` | `Secure` attribute; `null` sets it on HTTPS requests, `X-Forwarded-Proto` included |
 
 Both stores take a `lifetime` (24 minutes, PHP's default), counted from the last request that
 used the session. The memory store loses its sessions when the process stops, and is not shared
-between two instances of the application: use `DatabaseSessionStore` behind a load balancer. It
-creates its `__cube_session` table on first use, through the `Plan` of the database, and purges
-expired rows when it stores a new session.
+between two instances of the application: use `DatabaseSessionStore` or `RedisSessionStore` behind
+a load balancer. The database store creates its `__cube_session` table on first use, through the
+`Plan` of the database, and purges expired rows when it stores a new session. The Redis store keeps
+each session under `cube_session:<id>` with the lifetime as its expiry, and reads
+`SESSION_REDIS_HOST` (`redis`) and `SESSION_REDIS_PASSWORD` when no host or password is given.
 
 ### Authentication
 
@@ -1197,7 +1199,7 @@ relay, not ported yet.
 | `web:serve` runs `php -S` | runs Kestrel in the same process |
 | `cache:clear`, `cube:dispatch`, `unix:serve`, OpenAPI, DTO, `models:to-types` | not ported yet: they come with their subsystems |
 | `configuration:cache`, `test` | dropped: nothing to cache, and `dotnet test` runs the tests |
-| `PHPGlobalSession` (PHP's own sessions, by default), `RedisSession` | `MemorySessionStore` by default, `DatabaseSessionStore`; no Redis yet |
+| `PHPGlobalSession` (PHP's own sessions, by default), `RedisSession` | `MemorySessionStore` by default, `DatabaseSessionStore`, `RedisSessionStore` |
 | `MemorySession`, a session per request | `new Session()` outside a request is that: nothing stored without a cookie |
 | the session cookie named after the project path | `cube_session`, set by `SessionConfiguration(cookieName)` |
 | `Straw`, `HasScopedSession`, `UserStorage` | `Session.Namespace(name)`; `UserStorage` is not ported yet (step 6b) |
