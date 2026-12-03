@@ -106,6 +106,25 @@ public sealed class RateLimiterTests
     }
 
     [Fact]
+    public async Task TheAsyncApiCountsInTheSameWindows()
+    {
+        var limiter = new LoginRateLimiter { CurrentTime = WindowStart + 20 };
+
+        var attempts = new List<RateLimit>();
+        for (var attempt = 0; attempt < 4; attempt++)
+            attempts.Add(await limiter.AttemptAsync("ada"));
+
+        Assert.Equal([true, true, true, false], attempts.Select(attempt => attempt.Allowed));
+        Assert.False(limiter.Attempt("ada").Allowed);
+        Assert.Equal(limiter.AvailableIn("ada"), await limiter.AvailableInAsync("ada"));
+        Assert.NotEqual(TimeSpan.Zero, await limiter.AvailableInAsync("ada"));
+
+        await limiter.ClearAsync("ada");
+        Assert.Equal(TimeSpan.Zero, await limiter.AvailableInAsync("ada"));
+        Assert.True((await limiter.AttemptRequestAsync(new Request("GET", "/", ip: "10.0.0.1"))).Allowed);
+    }
+
+    [Fact]
     public void ClearForgetsTheAttempts()
     {
         var limiter = new LoginRateLimiter { CurrentTime = WindowStart + 20 };

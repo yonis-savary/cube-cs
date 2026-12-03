@@ -29,12 +29,12 @@ public sealed partial class RememberMe(
 
     public async Task<Response> Handle(Request request, Func<Request, Task<Response>> next)
     {
-        if (Authentication.IsLogged() || TokenOf(request) is not { } token || RememberedUserOf(token) is not { } userId)
+        if (Authentication.IsLogged() || TokenOf(request) is not { } token || await RememberedUserOf(true, token) is not { } userId)
             return await next(request);
 
         if (!Authentication.LoginById(userId))
         {
-            DropToken(token);
+            await DropToken(true, token);
             return await next(request);
         }
 
@@ -43,59 +43,88 @@ public sealed partial class RememberMe(
         if (!Configuration.RefreshTokenOnRemember)
             return await next(request);
 
-        DropToken(token);
-        var refreshedToken = Issue(userId);
+        await DropToken(true, token);
+        var refreshedToken = await Issue(true, userId);
         var response = await next(request);
 
         var handlerSetTheCookie = response.Cookies.Any(cookie => cookie.Name == Configuration.CookieName);
         return handlerSetTheCookie ? response : WithTokenCookie(response, refreshedToken);
     }
 
-    public Response Register(Model user, Response response)
+    public Response Register(Model user, Response response) => SyncPath.Result(RegisterCore(false, user, response));
+
+    public Task<Response> RegisterAsync(Model user, Response response) => RegisterCore(true, user, response).AsTask();
+
+    public Response Forget(Request request, Response response) => SyncPath.Result(ForgetCore(false, request, response));
+
+    public Task<Response> ForgetAsync(Request request, Response response) => ForgetCore(true, request, response).AsTask();
+
+    // Every token carries the generation of its user when issued: a new one invalidates them all, with no token list to keep in sync
+    public void ForgetUser(object user) => SyncPath.Wait(ForgetUserCore(false, user));
+
+    public Task ForgetUserAsync(object user) => ForgetUserCore(true, user).AsTask();
+
+    async ValueTask<Response> RegisterCore(bool async, Model user, Response response)
     {
         var userId = user.GetId() ?? throw new ArgumentException($"Cannot remember a [{user.GetType().Name}] without a primary key value: save it first", nameof(user));
-        return WithTokenCookie(response, Issue(userId));
+        return WithTokenCookie(response, await Issue(async, userId));
     }
 
-    public Response Forget(Request request, Response response)
+    async ValueTask<Response> ForgetCore(bool async, Request request, Response response)
     {
         if (TokenOf(request) is { } token)
-            DropToken(token);
+            await DropToken(async, token);
 
         // Without this the browser keeps sending a token nothing answers to
         return response.WithCookie(Configuration.CookieName, "", CookieOptions(DateTimeOffset.UnixEpoch));
     }
 
-    // Every token carries the generation of its user when issued: a new one invalidates them all, with no token list to keep in sync
-    public void ForgetUser(object user)
+    async ValueTask ForgetUserCore(bool async, object user)
     {
         var userId = user is Model model ? model.GetId()! : user;
-        UserGenerations.Set(KeyOfUser(userId), NewGeneration(), Configuration.CookieDuration);
+        await Set(async, UserGenerations, KeyOfUser(userId), NewGeneration());
     }
 
-    string Issue(object userId)
+    async ValueTask<string> Issue(bool async, object userId)
     {
         var token = RandomNumberGenerator.GetHexString(64, lowercase: true);
-        var generation = UserGenerations.Get<string>(KeyOfUser(userId)) ?? NewGeneration();
+        var generation = await Get<string>(async, UserGenerations, KeyOfUser(userId)) ?? NewGeneration();
 
-        UserGenerations.Set(KeyOfUser(userId), generation, Configuration.CookieDuration);
-        Tokens.Set(KeyOfToken(token), new Dictionary<string, object> { ["user"] = userId, ["generation"] = generation }, Configuration.CookieDuration);
+        await Set(async, UserGenerations, KeyOfUser(userId), generation);
+        await Set(async, Tokens, KeyOfToken(token), new Dictionary<string, object> { ["user"] = userId, ["generation"] = generation });
         return token;
     }
 
-    object? RememberedUserOf(string token)
+    async ValueTask<object?> RememberedUserOf(bool async, string token)
     {
-        if (Tokens.Get(KeyOfToken(token)) is not IReadOnlyDictionary<string, object?> entry || entry.GetValueOrDefault("user") is not { } userId)
+        var stored = async ? await Tokens.GetAsync(KeyOfToken(token)) : Tokens.Get(KeyOfToken(token));
+        if (stored is not IReadOnlyDictionary<string, object?> entry || entry.GetValueOrDefault("user") is not { } userId)
             return null;
 
-        var isCurrentGeneration = UserGenerations.Get<string>(KeyOfUser(userId)) is { } generation && generation == entry.GetValueOrDefault("generation") as string;
+        var isCurrentGeneration = await Get<string>(async, UserGenerations, KeyOfUser(userId)) is { } generation && generation == entry.GetValueOrDefault("generation") as string;
         return isCurrentGeneration ? userId : null;
+    }
+
+    async ValueTask<T?> Get<T>(bool async, Cache cache, string key) => async ? await cache.GetAsync<T>(key) : cache.Get<T>(key);
+
+    async ValueTask Set<T>(bool async, Cache cache, string key, T value)
+    {
+        if (async)
+            await cache.SetAsync(key, value, Configuration.CookieDuration);
+        else
+            cache.Set(key, value, Configuration.CookieDuration);
     }
 
     string? TokenOf(Request request) =>
         request.Cookies.GetValueOrDefault(Configuration.CookieName) is { } token && TokenFormat().IsMatch(token) ? token : null;
 
-    void DropToken(string token) => Tokens.Delete(KeyOfToken(token));
+    async ValueTask DropToken(bool async, string token)
+    {
+        if (async)
+            await Tokens.DeleteAsync(KeyOfToken(token));
+        else
+            Tokens.Delete(KeyOfToken(token));
+    }
 
     Response WithTokenCookie(Response response, string token) =>
         response.WithCookie(Configuration.CookieName, token, CookieOptions(DateTimeOffset.UtcNow + Configuration.CookieDuration));

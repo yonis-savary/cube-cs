@@ -51,7 +51,7 @@ public class OpenIdConnectProvider(
     {
         var discoveries = (cache ?? Cache.Instance).Child("openid-connect-discovery");
         var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Issuer)));
-        if (discoveries.Get<string>(key) is { } cached)
+        if (await discoveries.GetAsync<string>(key) is { } cached)
             return JsonDocument.Parse(cached).RootElement.Clone();
 
         var url = Issuer.TrimEnd('/') + DiscoveryPath;
@@ -66,7 +66,7 @@ public class OpenIdConnectProvider(
         if (announced != Issuer)
             throw new InvalidOperationException($"{Name} discovery document announces the issuer [{announced ?? "none"}], expected [{Issuer}]");
 
-        discoveries.Set(key, document.GetRawText(), TimeSpan.FromDays(1));
+        await discoveries.SetAsync(key, document.GetRawText(), TimeSpan.FromDays(1));
         return document;
     }
 }

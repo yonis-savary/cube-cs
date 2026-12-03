@@ -113,6 +113,26 @@ public sealed class RememberMeTests(TestDatabases databases) : IClassFixture<Tes
     }
 
     [Fact]
+    public async Task TheAsyncApiRegistersAndForgets()
+    {
+        var database = Seed();
+        var authentication = NewAuthentication();
+        Database.WithInstance(database, () => authentication.LoginById(1L));
+        var rememberMe = RememberMeOf(authentication);
+
+        var token = Assert.Single((await rememberMe.RegisterAsync(authentication.User(), Response.Ok())).Cookies).Value;
+        Assert.True((await Visit(database, token, refresh: false)).Authentication.IsLogged());
+
+        var request = new Request(cookies: new Dictionary<string, string> { [CookieName] = token });
+        Assert.Equal("", Assert.Single((await rememberMe.ForgetAsync(request, Response.Ok())).Cookies).Value);
+        Assert.False((await Visit(database, token)).Authentication.IsLogged());
+
+        var other = Assert.Single((await rememberMe.RegisterAsync(authentication.User(), Response.Ok())).Cookies).Value;
+        await rememberMe.ForgetUserAsync(1L);
+        Assert.False((await Visit(database, other)).Authentication.IsLogged());
+    }
+
+    [Fact]
     public async Task ForgettingARequestDropsItsTokenAndExpiresTheCookie()
     {
         var database = Seed();

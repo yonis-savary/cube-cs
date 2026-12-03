@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Cube.Core;
 using Cube.Env.Caches;
 
 namespace Cube.Security.RateLimiting;
@@ -18,30 +19,16 @@ public abstract partial class RateLimiter
 
     protected virtual Task Sleep(TimeSpan duration) => Task.Delay(duration);
 
-    public RateLimit Attempt(string key, int cost = 1)
-    {
-        AssertFits(cost);
-        var now = Now();
-        var (currentKey, previousKey) = WindowKeys(key, now);
-        var cache = GetCache();
+    public RateLimit Attempt(string key, int cost = 1) => SyncPath.Result(AttemptCore(false, key, cost));
 
-        var current = cache.Increment(currentKey, cost, 2 * Window);
-        var previous = CountOf(previousKey);
-        var estimated = Estimate(current, previous, now);
-        if (estimated <= Limit)
-            return ToRateLimit(true, (int)Math.Floor(Limit - estimated), 0, now);
-
-        current = cache.Increment(currentKey, -cost, 2 * Window);
-        var remaining = Math.Max(0, (int)Math.Floor(Limit - Estimate(current, previous, now)));
-        return ToRateLimit(false, remaining, RetryAfter(current, previous, now, cost), now);
-    }
+    public Task<RateLimit> AttemptAsync(string key, int cost = 1) => AttemptCore(true, key, cost).AsTask();
 
     public async Task<RateLimit> Wait(string key, int cost = 1, TimeSpan? timeout = null)
     {
         var deadline = timeout is { } duration ? Now() + duration.TotalSeconds : double.PositiveInfinity;
         while (true)
         {
-            var rateLimit = Attempt(key, cost);
+            var rateLimit = await AttemptAsync(key, cost);
             if (rateLimit.Allowed)
                 return rateLimit;
             if (Now() + rateLimit.RetryAfter.TotalSeconds > deadline)
@@ -51,25 +38,62 @@ public abstract partial class RateLimiter
         }
     }
 
-    public TimeSpan AvailableIn(string key, int cost = 1)
+    public TimeSpan AvailableIn(string key, int cost = 1) => SyncPath.Result(AvailableInCore(false, key, cost));
+
+    public Task<TimeSpan> AvailableInAsync(string key, int cost = 1) => AvailableInCore(true, key, cost).AsTask();
+
+    public void Clear(string key) => SyncPath.Wait(ClearCore(false, key));
+
+    public Task ClearAsync(string key) => ClearCore(true, key).AsTask();
+
+    async ValueTask<RateLimit> AttemptCore(bool async, string key, int cost)
     {
         AssertFits(cost);
         var now = Now();
         var (currentKey, previousKey) = WindowKeys(key, now);
-        var current = CountOf(currentKey);
-        var previous = CountOf(previousKey);
+        var cache = GetCache();
+
+        var current = await Increment(async, cache, currentKey, cost);
+        var previous = await Increment(async, cache, previousKey, 0);
+        var estimated = Estimate(current, previous, now);
+        if (estimated <= Limit)
+            return ToRateLimit(true, (int)Math.Floor(Limit - estimated), 0, now);
+
+        current = await Increment(async, cache, currentKey, -cost);
+        var remaining = Math.Max(0, (int)Math.Floor(Limit - Estimate(current, previous, now)));
+        return ToRateLimit(false, remaining, RetryAfter(current, previous, now, cost), now);
+    }
+
+    async ValueTask<TimeSpan> AvailableInCore(bool async, string key, int cost)
+    {
+        AssertFits(cost);
+        var now = Now();
+        var (currentKey, previousKey) = WindowKeys(key, now);
+        var cache = GetCache();
+        var current = await Increment(async, cache, currentKey, 0);
+        var previous = await Increment(async, cache, previousKey, 0);
 
         return Estimate(current, previous, now) + cost <= Limit
             ? TimeSpan.Zero
             : TimeSpan.FromSeconds(RetryAfter(current, previous, now, cost));
     }
 
-    public void Clear(string key)
+    async ValueTask ClearCore(bool async, string key)
     {
         var (currentKey, previousKey) = WindowKeys(key, Now());
-        GetCache().Delete(currentKey);
-        GetCache().Delete(previousKey);
+        var cache = GetCache();
+        foreach (var windowKey in new[] { currentKey, previousKey })
+        {
+            if (async)
+                await cache.DeleteAsync(windowKey);
+            else
+                cache.Delete(windowKey);
+        }
     }
+
+    // Adding 0 reads a counter, and creates it with the window's lifetime when missing
+    async ValueTask<long> Increment(bool async, Cache cache, string windowKey, long by) =>
+        async ? await cache.IncrementAsync(windowKey, by, 2 * Window) : cache.Increment(windowKey, by, 2 * Window);
 
     void AssertFits(int cost)
     {
@@ -84,8 +108,6 @@ public abstract partial class RateLimiter
     }
 
     double WindowStart(double now) => Math.Floor(now / Window.TotalSeconds) * Window.TotalSeconds;
-
-    long CountOf(string windowKey) => GetCache().Increment(windowKey, 0, 2 * Window);
 
     // Sliding window approximation: the previous window weighs the share of it the sliding window still covers
     double Estimate(long current, long previous, double now) => previous * (1 - ElapsedShare(now)) + current;
