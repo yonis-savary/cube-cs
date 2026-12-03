@@ -1524,7 +1524,9 @@ public sealed class ProductTests : CubeTestCase
 
 Each test runs in its own scope, where `Database.Instance` is a new in-memory SQLite database on
 which every migration ran, and `Storage.Instance` a temporary directory. Both are dropped when the
-test ends. The migrations run once per test run: each test gets a copy of the result.
+test ends. The migrations run once per test run: each test gets a copy of the result. The
+in-memory queue, cache and session drivers are new in each test too, so a rate limit or a queued
+item does not leak into the next one.
 
 A request goes through what `web:serve` does: the session, then the router, then the error
 handling, so an unhandled exception answers a `500` instead of failing the test. The cookies a

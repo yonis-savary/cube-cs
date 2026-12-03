@@ -1,7 +1,9 @@
 using Cube.Data.Sql;
 using Cube.Data.Sql.Migrations;
 using Cube.Env;
+using Cube.Env.Caches;
 using Cube.Env.Sessions;
+using Cube.Queues.Drivers;
 using Cube.Testing;
 using Cube.Tests.Data.Sql.Migrations;
 using Cube.Web.Http;
@@ -102,6 +104,22 @@ public sealed class CubeTestCaseTests : CubeTestCase
 
         Assert.Contains("Expected the status 404, got 200", failure.Message);
         Assert.Contains("Hello Ada", failure.Message);
+    }
+
+    [Fact]
+    public void AnotherTestGetsItsOwnInMemoryDrivers()
+    {
+        var mine = (Database.Instance, MemoryQueueDriver.Instance, Cache.Instance, SessionConfiguration.Resolve().Store);
+
+        using (new CubeTestCaseTests())
+        {
+            Assert.NotSame(mine.Item1, Database.Instance);
+            Assert.NotSame(mine.Item2, MemoryQueueDriver.Instance);
+            Assert.NotSame(mine.Item3, Cache.Instance);
+            Assert.NotSame(mine.Item4, SessionConfiguration.Resolve().Store);
+        }
+
+        Assert.Same(mine.Item2, MemoryQueueDriver.Instance);
     }
 
     [Fact]

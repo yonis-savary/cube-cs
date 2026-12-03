@@ -6,6 +6,10 @@ using Cube.Data.Models;
 using Cube.Data.Sql;
 using Cube.Data.Sql.Migrations;
 using Cube.Env;
+using Cube.Env.Caches;
+using Cube.Env.Caches.Drivers;
+using Cube.Env.Sessions.Stores;
+using Cube.Queues.Drivers;
 using Cube.Web;
 using Cube.Web.Http;
 using Cube.Web.Routing;
@@ -29,6 +33,12 @@ public abstract class CubeTestCase : IDisposable
         Storage = Scope.Current.Provide(new Storage(Path.Combine(Path.GetTempPath(), $"cube-test-{Guid.NewGuid():N}")));
         temporaryFiles = Scope.Current.Provide(new TemporaryFiles());
         Database = Scope.Current.Provide(MigratedDatabases.Create([.. Migrations()]));
+
+        // The in-memory drivers live as long as the process: a test must not see the queues, cache entries or sessions of another
+        Scope.Current.Provide(new MemoryQueueDriver());
+        Scope.Current.Provide(new MemoryCacheDriver());
+        Scope.Current.Provide(new MemorySessionStore());
+        Scope.Current.Provide(Cache.GetDefaultInstance());
     }
 
     protected Database Database { get; }
