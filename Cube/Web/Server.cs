@@ -5,6 +5,7 @@ using Cube.Env.Logging;
 using Cube.Env.Sessions;
 using Cube.Web.Http;
 using Cube.Web.Routing;
+using Cube.Web.Websockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,6 +22,7 @@ public static class Server
         builder.Services.AddSingleton(Logger.Instance.Factory);
 
         var application = builder.Build();
+        application.UseWebSockets();
         application.Run(Handle);
         return application;
     }
@@ -31,6 +33,12 @@ public static class Server
     {
         var stopwatch = Stopwatch.StartNew();
         using var temporaryFiles = Scope.Current.Provide(new TemporaryFiles());
+        if (context.WebSockets.IsWebSocketRequest)
+        {
+            await HandleWebsocket(context);
+            return;
+        }
+
         var response = await Respond(context);
         await response.WriteTo(context.Response, context.RequestAborted);
 
@@ -51,6 +59,13 @@ public static class Server
         {
             return Fail(context, exception);
         }
+    }
+
+    static async Task HandleWebsocket(HttpContext context)
+    {
+        var request = Scope.Current.Provide(await Request.FromHttpContext(context));
+        Scope.Current.Provide(Session.FromRequest(request));
+        await WebsocketRouter.Instance.Handle(context, request);
     }
 
     static Response Fail(HttpContext context, Exception exception)

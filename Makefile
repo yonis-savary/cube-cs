@@ -10,7 +10,7 @@ DOTNET ?= $(DOCKER_DOTNET) mcr.microsoft.com/dotnet/sdk:10.0 dotnet
 # The test container reaches the compose services through the ports they publish on the host
 DOTNET_WITH_SERVICES ?= $(DOCKER_DOTNET) --network host \
 	-e CUBE_TEST_DATABASES=1 \
-	-e CUBE_TEST_MYSQL_PORT -e CUBE_TEST_POSTGRES_PORT -e CUBE_TEST_DATABASE_PASSWORD \
+	-e CUBE_TEST_MYSQL_PORT -e CUBE_TEST_POSTGRES_PORT -e CUBE_TEST_REDIS_PORT -e CUBE_TEST_DATABASE_PASSWORD \
 	mcr.microsoft.com/dotnet/sdk:10.0 dotnet
 
 TEST_ARGUMENTS = test --solution Cube.slnx $(if $(filter),--filter-class '*$(filter)*')
@@ -25,7 +25,7 @@ test-unit:
 	$(DOTNET) $(TEST_ARGUMENTS)
 
 services:
-	$(COMPOSE) up -d --wait mysql postgres
+	$(COMPOSE) up -d --wait mysql postgres redis
 
 services-down:
 	$(COMPOSE) down

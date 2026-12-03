@@ -317,6 +317,10 @@ These come from reading the PHP source while porting step 4, not from running it
 | Sessions | In memory by default, in the database with `DatabaseSessionStore` |
 | Password hashing | BCrypt.Net-Next, to keep verifying the hashes of Cube PHP |
 | CSRF | `SameSite=Lax` cookies and an `Origin` / `Sec-Fetch-Site` check, no token |
+| Queue items | Typed (`JobQueue<TItem>`), stored as JSON |
+| Queue drivers | In memory by default, database and Redis |
+| Queue workers, scheduler | Commands, as in Cube PHP: `cube:queue`, `routine:launch` from the crontab |
+| Scheduled tasks | Declared by discovered `Schedule` classes |
 
 ## Order
 
@@ -357,8 +361,16 @@ These come from reading the PHP source while porting step 4, not from running it
    cookies against CSRF, `Upload` and `UploadRule`, `Response.File()`, `Route.File()`,
    `StaticServer`, `AssetServer` and the trusted proxies, with their tests on the three engines.
 6b. **Security, the rest**: `Cache`, `Event` (and the authentication events), `RememberMe`,
-   `encrypt`/`decrypt` on `AesGcm`, rate limiting, single sign-on, `Storage` (and
-   `UserStorage`, the default directory of `Upload.Move()`), a Redis session store.
-7. **Websockets, queues, scheduler.**
+   `encrypt`/`decrypt` on `AesGcm`, rate limiting, single sign-on, `UserStorage`, a Redis session
+   store.
+7. **Storage, queues, scheduler, websockets** — *done*: `Storage` (confined paths, now the default
+   destination of `Upload.Move()`), `JobQueue<TItem>` with JSON items, `RetryLater` and `OnError()`,
+   the memory (default), database and Redis drivers (StackExchange.Redis), `cube:queue`;
+   `CronExpression`, discovered `Schedule` classes, `Scheduler` running each due task in its own
+   process with a lock file, `routine:launch`, `routine:run` and `routine:generate`; `Channel`,
+   `ChannelSubscriber` and `WebsocketRouter` inside the HTTP process, with origin check, message
+   validation, rate and size limits. Tested on the three engines and Redis (`compose.yml`). Left
+   for later: a relay between instances for `Emit()`, and queue workers or the scheduler running
+   in the web process.
 8. **Descriptor projections**: OpenAPI, TypeScript types, `ModelAPI`, DTOs.
 9. **Documentation**, then NuGet.

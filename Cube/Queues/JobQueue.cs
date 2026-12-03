@@ -1,0 +1,95 @@
+using System.Text.Json;
+using Cube.Env.Logging;
+using Microsoft.Extensions.Logging;
+
+namespace Cube.Queues;
+
+public abstract class JobQueue
+{
+    volatile bool shouldStop;
+    IQueueDriver? driver;
+
+    public virtual string Name => GetType().FullName!;
+
+    protected IQueueDriver Driver => driver ??= GetDriver();
+
+    protected virtual IQueueDriver GetDriver() => QueueConfiguration.Resolve().Driver;
+
+    public void Flush() => Driver.Flush(Name);
+
+    public abstract Task<bool> ProcessNext();
+
+    public void Stop() => shouldStop = true;
+
+    public async Task Loop(CancellationToken cancellation = default, Logger? logger = null)
+    {
+        logger ??= Logger.Instance;
+        var idleDelay = QueueConfiguration.Resolve().IdleDelay;
+        shouldStop = false;
+
+        logger.LogInformation("Starting queue {Queue}", Name);
+        try
+        {
+            while (!shouldStop && !cancellation.IsCancellationRequested)
+            {
+                if (!await ProcessNext())
+                    await Task.Delay(idleDelay, cancellation);
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+
+        logger.LogInformation("Stopped queue {Queue}", Name);
+    }
+}
+
+public abstract class JobQueue<TItem> : JobQueue
+{
+    QueuedItem? currentItem;
+
+    protected int Attempt => currentItem?.Attempt ?? 1;
+
+    public abstract Task Handle(TItem item);
+
+    protected virtual TimeSpan? OnError(Exception exception, TItem item) => null;
+
+    public void Push(TItem item) => Driver.Push(Name, QueuedItem.Now(JsonSerializer.Serialize(item)));
+
+    public void PushIn(TimeSpan delay, TItem item) => Driver.Push(Name, QueuedItem.In(delay, JsonSerializer.Serialize(item)));
+
+    public override async Task<bool> ProcessNext() => await ProcessNext(null);
+
+    public async Task<bool> ProcessNext(Logger? logger)
+    {
+        logger ??= Logger.Instance;
+        if (Driver.Next(Name) is not { } queued)
+            return false;
+
+        var item = JsonSerializer.Deserialize<TItem>(queued.Payload)!;
+        currentItem = queued;
+        try
+        {
+            await Handle(item);
+            return true;
+        }
+        catch (RetryLater retry)
+        {
+            logger.LogInformation("Retrying an item of {Queue} in {Delay}, as it asked", Name, retry.Delay);
+            Driver.Push(Name, queued.ToNextAttempt(retry.Delay));
+            return false;
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Caught an exception while processing an item of {Queue} (attempt {Attempt})", Name, queued.Attempt);
+            if (OnError(exception, item) is { } delay)
+                Driver.Push(Name, queued.ToNextAttempt(delay));
+
+            return false;
+        }
+        finally
+        {
+            currentItem = null;
+        }
+    }
+}

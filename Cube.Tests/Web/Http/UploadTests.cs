@@ -96,13 +96,24 @@ public sealed class UploadTests : IDisposable
     {
         var scan = (await Multipart(("scan", "scan.png", Png))).GetUpload("scan")!;
 
-        var moved = scan.Move(directory, "invoice.png");
+        var moved = scan.Move(new Storage(directory), "invoice.png");
 
         Assert.Equal(Path.Combine(directory, "invoice.png"), moved);
         Assert.Equal(Png, File.ReadAllBytes(moved!));
         Assert.False(File.Exists(scan.TempName));
-        Assert.Equal(moved, scan.Move(directory));
-        Assert.Null((await Multipart(("scan", "scan.png", Png))).GetUpload("scan")!.Move(Path.Combine(directory, "missing")));
+        Assert.Equal(moved, scan.Move(new Storage(directory)));
+        Assert.Null((await Multipart(("scan", "scan.png", Png))).GetUpload("scan")!.Move(new Storage(directory), "invoice.png"));
+    }
+
+    [Fact]
+    public async Task AnUploadIsMovedIntoStorageByDefault()
+    {
+        var storage = new Storage(directory);
+        var scan = (await Multipart(("scan", "scan.png", Png))).GetUpload("scan")!;
+
+        var moved = Storage.WithInstance(storage, () => scan.Move(newName: "scan.png"));
+
+        Assert.Equal(Path.Combine(directory, "Uploads", "scan.png"), moved);
     }
 
     [Fact]

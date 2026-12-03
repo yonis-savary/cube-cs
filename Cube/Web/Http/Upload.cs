@@ -60,16 +60,18 @@ public sealed class Upload
 
     public static string NormalizeInputName(string name) => name.EndsWith("[]") ? name[..^2] : name;
 
-    public string? Move(string directory, string? newName = null, Logger? logger = null)
+    public string? Move(string? directory = null, string? newName = null, Logger? logger = null) =>
+        Move(Storage.Instance.Child(directory ?? "Uploads"), newName, logger);
+
+    public string? Move(Storage destination, string? newName = null, Logger? logger = null)
     {
         if (movedTo is not null)
             return movedTo;
 
         newName ??= $"{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}-{Guid.NewGuid():N}";
-        var target = Path.Combine(Path.GetFullPath(directory), newName);
+        var target = destination.GetPath(newName);
+        var directory = destination.Root;
 
-        if (!Directory.Exists(directory))
-            return Fail($"Target directory [{directory}] does not exist", directory, logger);
         if (File.Exists(target))
             return Fail($"[{target}] already exists", directory, logger);
 

@@ -5,8 +5,8 @@ It keeps Cube's philosophy: registration derived from the code, typed configurat
 support without magic, and short readable code. It targets .NET 10.
 
 The project is at the proof-of-concept stage: [ROADMAP.md](./ROADMAP.md) describes what is planned
-and in which order. Steps 1 to 6, the kernel, HTTP, data, generation and migrations, the CLI, then
-the core of security, are done.
+and in which order. Steps 1 to 7, the kernel, HTTP, data, generation and migrations, the CLI, the
+core of security, then storage, queues, scheduling and websockets, are done.
 
 ## Requirements
 
@@ -16,17 +16,17 @@ Docker is enough: the Makefile runs the .NET 10 SDK in a container. With a local
 
 ```sh
 make build                  # build the solution
-make test                   # start MySQL and Postgres (compose.yml), then run the whole test suite
-make test-unit              # run without the services: the MySQL and Postgres cases are skipped
+make test                   # start MySQL, Postgres and Redis (compose.yml), then run the whole test suite
+make test-unit              # run without the services: the MySQL, Postgres and Redis cases are skipped
 make test filter=Injector   # run the test classes whose name contains "Injector"
 make test DOTNET=dotnet     # use a local SDK instead of Docker
-make services-down          # stop the test databases
+make services-down          # stop the test services
 make clean                  # remove bin/ and obj/
 ```
 
-The test databases listen on `127.0.0.1:9911` (MySQL) and `127.0.0.1:9912` (Postgres), on tmpfs.
-Override them with `CUBE_TEST_MYSQL_PORT`, `CUBE_TEST_POSTGRES_PORT` and
-`CUBE_TEST_DATABASE_PASSWORD` (`root`).
+The test services listen on `127.0.0.1:9911` (MySQL), `127.0.0.1:9912` (Postgres), both on tmpfs,
+and `127.0.0.1:9913` (Redis). Override them with `CUBE_TEST_MYSQL_PORT`, `CUBE_TEST_POSTGRES_PORT`,
+`CUBE_TEST_REDIS_PORT` and `CUBE_TEST_DATABASE_PASSWORD` (`root`).
 
 ## Using it in an application
 
@@ -835,12 +835,16 @@ override `Scope` or `Name` to choose them. `Manual` is printed by `cube:help <id
 | Command | Does |
 |---|---|
 | `cube:help [identifier]` | lists the commands, or prints the manual of one |
+| `cube:queue -q <queue> [--flush]` | processes a queue until stopped, or empties it |
 | `cube:hello-world` | prints `Hello World !` |
 | `key:generate` | prints a random `APP_KEY` |
 | `make:migration <Name>` | writes an empty `M<yyyy_MM_dd_HHmmss>_<Name>` migration in `Migrations/` |
 | `migrate:migrate [-s]` | applies the pending migrations, then runs `models:generate` out of production unless `--skip-generation` |
 | `migrate:rollback [--steps=1] [-s]` | reverts the last migrations, then regenerates the models the same way |
 | `models:generate` | writes one `.g.cs` model per table in `Models/` |
+| `routine:generate` | prints the crontab line running `routine:launch` |
+| `routine:launch` | starts the scheduled tasks due now, each in its own process |
+| `routine:run <class> <method> [--without-lock]` | runs one scheduled task |
 | `web:serve [port]` | serves the application, on `localhost:<port>` when given, otherwise where `ASPNETCORE_URLS` says |
 
 `make:migration` and `models:generate` write in your sources. They find your project from the
@@ -969,7 +973,7 @@ public sealed class StoreInvoiceRequest : Request
     });
 }
 
-var path = request.Validated<Upload>("scan")!.Move("Storage/Invoices", $"{reference}.pdf");   // null on failure, logged
+var path = request.Validated<Upload>("scan")!.Move("Invoices", $"{reference}.pdf");   // Storage/Invoices, null on failure, logged
 ```
 
 `GetUpload(name)` and `GetUploads(name)` read them without validation. `UploadRule.FromBase64()`
@@ -1002,6 +1006,148 @@ trusted.
 ```csharp
 new RouterConfiguration(trustedProxies: ["10.0.0.0/8", "fd00::/8", "192.168.1.10"])
 ```
+
+## What step 7 provides
+
+### Storage
+
+`Storage` is the files directory of the application, `Storage/` in the working directory by
+default. Every path is read inside its root: `..` stops at it, so a path built from user input
+cannot leave it.
+
+```csharp
+var reports = Storage.Instance.Child("Reports");                // Storage/Reports, created
+reports.Write("2026/week-49.csv", "id,total\n1,42");
+var lines = reports.Read("2026/week-49.csv");
+```
+
+| Method | Does |
+|---|---|
+| `GetPath(path)` | the absolute path of `path`, confined to the root |
+| `Write`, `Append`, `Read`, `ReadBytes` | file content, creating the missing directories |
+| `Exists`, `IsFile`, `IsDirectory`, `Delete`, `MakeDirectory` | the usual checks, `Delete` also removes a directory |
+| `Files`, `Directories`, `ExploreFiles`, `ExploreDirectories` | absolute paths, one level or recursive, sorted |
+| `Child(path)`, `Parent()` | another `Storage` |
+
+`Storage.WithInstance(new Storage(dir), ...)` points a test, or a part of the application, at another
+directory.
+
+### Queues
+
+A queue is a class extending `JobQueue<TItem>`: its items are stored as JSON and handed to
+`Handle()`. Inject it where items are produced:
+
+```csharp
+public sealed record InvoiceToSend(long InvoiceId, string Email);
+
+public sealed class SendInvoices(Mailer mailer) : JobQueue<InvoiceToSend>
+{
+    public override async Task Handle(InvoiceToSend item)
+    {
+        if (!mailer.IsReady)
+            throw new RetryLater(TimeSpan.FromMinutes(1));      // pushed back, Attempt + 1
+
+        await mailer.Send(item.Email, item.InvoiceId);
+    }
+
+    // A failed item is dropped, unless this answers a delay before retrying it
+    protected override TimeSpan? OnError(Exception exception, InvoiceToSend item) =>
+        Attempt < 3 ? TimeSpan.FromSeconds(30) : null;
+}
+
+public Response Store(StoreInvoiceRequest request, SendInvoices queue)
+{
+    queue.Push(new InvoiceToSend(42, "ada@shop.test"));
+    queue.PushIn(TimeSpan.FromDays(1), new InvoiceToSend(42, "ada@shop.test"));
+    return Response.Created();
+}
+```
+
+`php do cube:queue` becomes `./App cube:queue -q SendInvoices`: it processes items until `SIGTERM`
+or Ctrl+C, finishing the current one first. `--flush` deletes every item. `ProcessNext()`,
+`Loop()`, `Stop()` and `Flush()` do the same from code.
+
+The driver comes from `QueueConfiguration(driver)`, or from `GetDriver()` overridden by one queue:
+
+| Driver | Stores items | Shared between processes |
+|---|---|---|
+| `MemoryQueueDriver.Instance` (default) | in the process | no: only a worker of the same process sees them |
+| `new DatabaseQueueDriver()` | in a `__cube_queue` table, created on first use | yes |
+| `new RedisQueueDriver(host, port, password)` | in a Redis list, delayed items in a sorted set | yes |
+
+The memory driver suits tests and work done within one process. A worker run by `cube:queue`
+needs the database or Redis driver. `RedisQueueDriver` reads `QUEUE_REDIS_HOST` (`redis`) and
+`QUEUE_REDIS_PASSWORD` when not given, and connects on first use.
+
+### Scheduling
+
+A class extending `Schedule` declares tasks, and is discovered like a controller:
+
+```csharp
+public sealed class ReportSchedule : Schedule
+{
+    public override void Tasks(Scheduler scheduler) => scheduler
+        .Add("0 7 * * 1-5", Reports.SendDaily)                       // a static method
+        .Add(CronExpression.EveryHour(2), Inventory.Refresh)         // or an instance method, built by the Injector
+        .Add("*/5 * * * *", Imports.Run, locked: false);             // may overlap its previous run
+}
+```
+
+A task is a public method of a class, whose parameters are injected; a lambda is refused, since
+`routine:run` finds the task by its name. Run `routine:launch` every minute from the crontab
+(`routine:generate` prints the line): it starts each due task in its own process, through
+`routine:run <class> <method>`. A locked task is skipped while its previous run still holds its lock
+file, in `Storage/Scheduler`.
+
+`CronExpression` reads five fields (minute, hour, day of the month, month, day of the week), each
+`*`, a value, a list `1,15`, a range `9-17` or a step `*/5`. Sunday is `0` or `7`, and when both
+day fields are given a day matching either is enough, as crontab does. Times are local to the
+server.
+
+### Websockets
+
+Websockets run in the HTTP process, on the same port. A channel is a class extending `Channel`,
+discovered at startup:
+
+```csharp
+public sealed class OrderChannel : Channel
+{
+    public override string Route => "/orders/{int:order}";
+
+    // null accepts the subscription, a string refuses it and is sent to the client
+    public override Task<string?> Authorize(IReadOnlyDictionary<string, string> slugs, Request request) =>
+        Task.FromResult(Authentication.Instance.IsLogged() ? null : "Login first");
+
+    // Without a rule, messages sent by clients are ignored
+    public override Rule? GetMessageRule() => Param.Object(new() { ["note"] = Param.String() });
+
+    public override Task OnMessage(ChannelSubscriber from, object? data) =>
+        Emit(new { note = ((IReadOnlyDictionary<string, object?>)data!)["note"] }, from.Slugs["order"]);
+}
+```
+
+`Authorize()` gets the handshake as a `Request`, and runs in its scope: `Session.Instance` and
+`Authentication.Instance` are those of the browser. A channel is built once, at startup: read
+per-request components through `Instance`, not through its constructor. Emit from anywhere in the
+application:
+
+```csharp
+await new OrderChannel().Emit(new { status = "shipped" }, order.Id);   // to every client of /orders/{id}
+```
+
+`Emit()` answers the number of clients reached. A client sending invalid JSON, a message failing the
+rule, or a message whose `OnMessage()` throws receives `{"error": ...}` and stays connected.
+
+| `WebsocketConfiguration` option | Default | Does |
+|---|---|---|
+| `allowedOrigins` | the `CorsConfiguration` ones | origins a browser may connect from, `*` for any; a connection without `Origin` is accepted |
+| `maxMessagesPerMinute` | `600` | messages one client may send, `null` for no limit |
+| `maxMessageSize` | `65536` | bytes of one message; a larger one closes the connection |
+| `keepAliveInterval` | 30 seconds | ping interval |
+
+A connection to a path no channel answers gets `404`, one from a refused origin `403`. An emit only
+reaches the clients connected to the same process: several instances of the application need a
+relay, not ported yet.
 
 ## Differences from Cube PHP
 
@@ -1049,12 +1195,12 @@ new RouterConfiguration(trustedProxies: ["10.0.0.0/8", "fd00::/8", "192.168.1.10
 | `Console::print()`, colors, prompts | `Terminal.Print()`, `PrintError()`, `Table()`; no colors, and no prompt: a missing argument aborts |
 | `Console::chooseApplication()` | the project found above the binary, or `--directory` and `--namespace` |
 | `web:serve` runs `php -S` | runs Kestrel in the same process |
-| `cache:clear`, `cube:dispatch`, queues, routines, websockets, `unix:serve`, OpenAPI, DTO, `models:to-types` | not ported yet: they come with their subsystems |
+| `cache:clear`, `cube:dispatch`, `unix:serve`, OpenAPI, DTO, `models:to-types` | not ported yet: they come with their subsystems |
 | `configuration:cache`, `test` | dropped: nothing to cache, and `dotnet test` runs the tests |
 | `PHPGlobalSession` (PHP's own sessions, by default), `RedisSession` | `MemorySessionStore` by default, `DatabaseSessionStore`; no Redis yet |
 | `MemorySession`, a session per request | `new Session()` outside a request is that: nothing stored without a cookie |
 | the session cookie named after the project path | `cube_session`, set by `SessionConfiguration(cookieName)` |
-| `Straw`, `HasScopedSession`, `UserStorage` | `Session.Namespace(name)`; `UserStorage` waits for `Storage` |
+| `Straw`, `HasScopedSession`, `UserStorage` | `Session.Namespace(name)`; `UserStorage` is not ported yet (step 6b) |
 | `password_verify()` | BCrypt.Net-Next, which reads the same `$2y$` hashes |
 | `AuthenticationProvider`, `VerifiesCredentials`, `VerifiesBearerTokens` | `IAuthenticationProvider`, `IVerifiesCredentials`, `IVerifiesBearerTokens` |
 | `userId()` answers `false` when nobody is logged | `UserId()` answers `null` |
@@ -1062,11 +1208,26 @@ new RouterConfiguration(trustedProxies: ["10.0.0.0/8", "fd00::/8", "192.168.1.10
 | `AuthenticationMiddleware`, static, `getUserPermission()` | `AuthenticationMiddleware<TSelf>`, an instance, `GetUserPermissions()` |
 | no CSRF protection | `CrossOriginProtection` and `SameSite=Lax` |
 | `Upload->error`, PHP's upload error codes | none: a broken or oversized form fails the request before the route runs |
-| `Upload->move()` into `Storage/Uploads` by default | `Move(directory)`: the directory is required until `Storage` exists |
+| `Upload->move()` into `Storage/Uploads` by default | the same; `Move(directory)` is a child of `Storage`, `Move(storage)` any `Storage` |
 | `getUploads()`, `upload()`, `uploads()` | `Uploads`, `GetUpload()`, `GetUploads()` |
 | MIME types from `finfo` | from the extension, or from the first bytes of a known format |
 | `StaticServer` refuses `.php` files | refuses dot segments only: a .NET application ships no sources there |
 | `Autoloader::getAssetsFiles()` | the `directories` of the `AssetServer`, `Assets` by default |
+| `Storage` over a `StorageDriver`, `LocalDiskDriver` | `Storage` on the local disk: no second driver, so no abstraction |
+| `Queue`, `__invoke(...$args)`, `serialize()` | `JobQueue<TItem>`, `Handle(TItem)`, JSON: `Queue<T>` would clash with `System.Collections.Generic` |
+| `Queue::queue()`, `queueIn()` static | `Push()`, `PushIn()` on an injected queue |
+| `onError()` answering `true`, a number or `false` | `OnError()` answering `TimeSpan.Zero`, a delay or `null` |
+| `LocalDiskQueueDriver` by default | `MemoryQueueDriver` by default, `DatabaseQueueDriver`, `RedisQueueDriver`; no disk driver |
+| Redis jobs signed with `SignedPayload` | not signed: JSON into a typed item cannot instantiate other classes |
+| `cube:queue --log` | the `Logger`, always |
+| `schedule()`, `everyMinute()` in `Schedules/` files | a discovered `Schedule` class calling `scheduler.Add()` |
+| a task `[Class::class, 'method']` or an invokable class | a method group, static or instance |
+| times in the application timezone | local time of the server |
+| `websocket:serve`, Ratchet on its own port, `Broadcast` over HTTP | the HTTP process and port, `Emit()` an in-memory call |
+| `BroadcastConfiguration`, `broadcastSecret`, the internal HTTP port | dropped: nothing crosses a process |
+| `Channel::authorize()` with the PSR request | `Authorize()` with a `Request`, returning a `Task` |
+| `lockParams()`, `redirect()` | dropped: `GetPath()` builds a path, and the websocket origin is the application |
+| a refused origin or an unknown path closes the connection | answers `403` or `404` before the upgrade |
 
 ## Contributing
 
