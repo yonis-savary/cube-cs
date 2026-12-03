@@ -4,9 +4,9 @@ cube-cs is a C# port of [Cube](https://github.com/yonis-savary/cube), a back-end
 It keeps Cube's philosophy: registration derived from the code, typed configuration, full IDE
 support without magic, and short readable code. It targets .NET 10.
 
-The project is at the proof-of-concept stage: [ROADMAP.md](./ROADMAP.md) describes what is planned
-and in which order. Steps 1 to 7, the kernel, HTTP, data, generation and migrations, the CLI, the
-core of security, then storage, queues, scheduling and websockets, are done.
+The project is at the proof-of-concept stage: the kernel, HTTP, data, generation and migrations, the
+CLI, security, storage, queues, scheduling, websockets and the descriptor projections (OpenAPI,
+TypeScript types, DTOs) are done. [ROADMAP.md](./ROADMAP.md) lists what is left to build.
 
 ## Requirements
 
