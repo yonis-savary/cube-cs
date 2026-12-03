@@ -436,6 +436,8 @@ public abstract class Model<TSelf> : Model where TSelf : Model<TSelf>, IModelDes
 
     public sealed override IReadOnlyDictionary<string, ModelField> GetFields() => TSelf.Fields;
 
+    public static ModelFactory<TSelf> Factory() => (ModelFactory<TSelf>)ModelFactory.For(typeof(TSelf));
+
     public static Query<TSelf> Select(params IEnumerable<string> with) => SelectQuery<TSelf>(new TSelf()).With(with);
 
     public static Query<TSelf> Insert() => new(QueryType.Insert, TSelf.Table);
