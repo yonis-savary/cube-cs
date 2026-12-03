@@ -15,6 +15,7 @@ public sealed class Router : Component<Router>
     readonly Lock loadLock = new();
     RouteGroup currentGroup;
     volatile bool routesAreLoaded;
+    bool routesAreLoading;
 
     public Router(RouterConfiguration configuration, Injector? injector = null)
     {
@@ -31,7 +32,14 @@ public sealed class Router : Component<Router>
 
     public RouteGroup Root => root;
 
-    public IEnumerable<Route> Routes => root.Routes;
+    public IEnumerable<Route> Routes
+    {
+        get
+        {
+            LoadRoutes();
+            return root.Routes;
+        }
+    }
 
     public IReadOnlyList<WebApi> Apis => apis;
 
@@ -42,15 +50,25 @@ public sealed class Router : Component<Router>
 
         lock (loadLock)
         {
-            if (routesAreLoaded)
+            // A controller reading the routes while they load gets those declared so far, instead of loading them again
+            if (routesAreLoaded || routesAreLoading)
                 return;
-            routesAreLoaded = true;
+            routesAreLoading = true;
 
-            if (configuration.LoadControllers)
-                LoadControllers();
+            // Marked loaded once done only: a request outside the lock must not see a half-built table and answer 404
+            try
+            {
+                if (configuration.LoadControllers)
+                    LoadControllers();
 
-            foreach (var api in apis)
-                api.Routes(this);
+                foreach (var api in apis)
+                    api.Routes(this);
+            }
+            finally
+            {
+                routesAreLoading = false;
+                routesAreLoaded = true;
+            }
         }
     }
 

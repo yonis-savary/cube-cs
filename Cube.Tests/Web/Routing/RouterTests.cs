@@ -68,6 +68,20 @@ public sealed class TestHealthController : Controller
     public override void Routes(Router router) => router.AddRoutes(Route.Get("/test-health", () => "up"));
 }
 
+public sealed class SlowRoutesApi : WebApi
+{
+    public ManualResetEventSlim Started { get; } = new();
+
+    public ManualResetEventSlim Release { get; } = new();
+
+    public override void Routes(Router router)
+    {
+        Started.Set();
+        Release.Wait(TimeSpan.FromSeconds(10));
+        router.AddRoutes(Route.Get("/slow", () => "loaded"));
+    }
+}
+
 public class RouterTests
 {
     static Router NewRouter(RouterConfiguration? configuration = null) =>
@@ -336,5 +350,29 @@ public class RouterTests
         var router = NewRouter(new RouterConfiguration());
 
         Assert.Equal("\"up\"", (await Send(router, "GET", "/test-health")).Body);
+    }
+
+    [Fact]
+    public async Task ARequestArrivingWhileTheRoutesLoadWaitsForThem()
+    {
+        var api = new SlowRoutesApi();
+        var router = NewRouter(new RouterConfiguration(loadControllers: false, apis: [api]));
+
+        var first = Task.Run(() => router.Route(new Request("GET", "/slow")), TestContext.Current.CancellationToken);
+        Assert.True(api.Started.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        var second = Task.Run(() => router.Route(new Request("GET", "/slow")), TestContext.Current.CancellationToken);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        api.Release.Set();
+
+        Assert.Equal([StatusCode.Ok, StatusCode.Ok], (await Task.WhenAll(first, second)).Select(response => response.Status));
+    }
+
+    [Fact]
+    public void ReadingTheRoutesLoadsThem()
+    {
+        var router = NewRouter(new RouterConfiguration(loadControllers: false, apis: [new SlowRoutesApi()]));
+        ((SlowRoutesApi)router.Apis[0]).Release.Set();
+
+        Assert.Equal("/slow", Assert.Single(router.Routes).Path);
     }
 }
