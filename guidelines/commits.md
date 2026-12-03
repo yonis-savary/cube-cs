@@ -65,9 +65,10 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 ## In this repository
 
 - Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`, `chore`.
-- Scopes are the lowercase name of the top-level folder of `Cube/` the change lives in: `core`,
-  `web`, `data`, `security`, `cli`, `queues`, `routines`, `env`, `events`, `helpers`. Omit the
-  scope when a change spans several of them.
+- Scopes name the part of the repository the change lives in: the lowercase name of a top-level
+  folder of `Cube/` (`core`, `web`, `data`, `security`, `cli`, `queues`, `routines`, `env`,
+  `events`, `helpers`), or `testing` for the `Cube.Testing` project. Omit the scope when a change
+  spans several of them.
 - Types and scopes are written in lowercase; the description starts lowercase, uses the imperative
   mood and has no trailing period.
 - One concern per commit. The body explains *why* the change is made, not what the diff already
