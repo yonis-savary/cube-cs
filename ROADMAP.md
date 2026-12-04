@@ -10,8 +10,5 @@ What is left to build in cube-cs, features first, then tests.
 
 ## Tests
 
-- **An installation test**: copy an application skeleton referencing the framework into a
-  temporary directory, then run `dotnet build`, `./App migrate:migrate`, `./App models:generate`
-  and `./App web:serve` answered over HTTP. Slower, so in its own target (`make test-install`).
 - **CI**: a GitHub Actions workflow starting the `compose.yml` services and running `make test`,
   then the installation test. The repository has none yet.

@@ -24,6 +24,9 @@ test: services
 test-unit:
 	$(DOTNET) $(TEST_ARGUMENTS)
 
+test-install:
+	$(DOCKER_DOTNET) mcr.microsoft.com/dotnet/sdk:10.0 bash install-test/run.sh
+
 services:
 	$(COMPOSE) up -d --wait mysql postgres redis
 
@@ -33,4 +36,4 @@ services-down:
 clean:
 	rm -rf Cube/bin Cube/obj Cube.IntegrationApp/bin Cube.IntegrationApp/obj Cube.IntegrationApp.Tests/bin Cube.IntegrationApp.Tests/obj Cube.Testing/bin Cube.Testing/obj Cube.Tests/bin Cube.Tests/obj
 
-.PHONY: build test test-unit services services-down clean
+.PHONY: build test test-unit test-install services services-down clean

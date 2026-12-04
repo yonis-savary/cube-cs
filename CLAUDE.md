@@ -12,6 +12,7 @@ make build                  # build the solution
 make test                   # start MySQL, Postgres and Redis, then run the whole test suite
 make test-unit              # run without the services
 make test filter=Injector   # run the test classes whose name contains "Injector"
+make test-install           # build an application skeleton outside the solution, migrate, generate its models and serve it
 ```
 
 ## Guidelines

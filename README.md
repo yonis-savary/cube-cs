@@ -20,6 +20,7 @@ make test                   # start MySQL, Postgres and Redis (compose.yml), the
 make test-unit              # run without the services: the MySQL, Postgres and Redis cases are skipped
 make test filter=Injector   # run the test classes whose name contains "Injector"
 make test DOTNET=dotnet     # use a local SDK instead of Docker
+make test-install           # build an application outside the solution, migrate it, generate its models and serve it
 make services-down          # stop the test services
 make clean                  # remove bin/ and obj/
 ```
