@@ -414,7 +414,7 @@ object per nested object, and the failing items of a list under their index
 | `All()`, `Query`, `Post` | the query string merged with the body (the query string wins), or one bag |
 | `Body`, `GetJson()`, `IsJson` | the raw body, the body decoded as JSON |
 | `GetHeader(name)`, `Headers`, `Cookies`, `Ip`, `Method`, `Path` | the request line and its context |
-| `Validate()`, `IsValid()`, `Validated()`, `Validated<T>(key)`, `Only(keys)` | the validation, memoized |
+| `Validate()`, `ValidateAsync()`, `IsValid()`, `Validated()`, `Validated<T>(key)`, `Only(keys)` | the validation, memoized |
 
 `GetValidatedSource()` chooses what the rules see: `Merged` (default), `Body` (the body alone, a
 JSON list included) or `RawBody` (the raw string).
@@ -431,6 +431,16 @@ A rule is required unless `.Optional()`, and refuses `null` unless `nullable`. R
 `.Default(value)`, `.InArray(...)`, `.IsBetween(min, max)`, `.WithCondition(check, "{key} must be even, got {value}")`,
 `.WithValueCondition(...)` (lets `null` through) and `.WithTransformer(...)`. Objects add `With`,
 `Without`, `WithOptionalKeys` and `WithRequiredKeys`, lists `MinSize`, `MaxSize` and `Size`.
+
+A route validates its request with `ValidateAsync()`, so `Param.Model()` and `Param.Exists()` read
+the database without holding a thread; `Validate()` runs the same rules synchronously. A step of
+your own reaching I/O takes both paths, the way the framework's do:
+
+```csharp
+Param.String().WithStep(ValidationStep.Checker(
+    async (value, async) => async ? await Coupons.ExistsAsync(value) : Coupons.Exists(value),
+    "{key} must be a known coupon, got {value}"));
+```
 
 ### Responses
 
@@ -768,9 +778,9 @@ public static async Task<Response> Place(PlacePurchaseRequest request)
 | `InsertRow()`, `UpdateRow()`, `DeleteId()`, `DeleteWhere()` | `InsertRowAsync()`, `UpdateRowAsync()`, `DeleteIdAsync()`, `DeleteWhereAsync()` |
 
 Both go through the same code, so they build the same SQL. A model given to a route by its slug
-is found asynchronously. `Param.Model()` and `Param.Exists()`, which validate a request, and the
-providers of `Authentication`, still read the database synchronously. Migrations and plans stay
-synchronous: they run from the command line.
+is found asynchronously, and so are the models `Param.Model()` and `Param.Exists()` check while a
+route validates its request. The providers of `Authentication` still read the database
+synchronously. Migrations and plans stay synchronous: they run from the command line.
 
 ## What step 4 provides
 

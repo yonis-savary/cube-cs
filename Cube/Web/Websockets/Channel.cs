@@ -57,7 +57,7 @@ public abstract class Channel
             return;
         }
 
-        var validation = rule.Validate(data);
+        var validation = await rule.ValidateAsync(data);
         if (!validation.IsValid)
         {
             await from.Send(new { error = validation.ToErrors() });

@@ -168,7 +168,7 @@ public sealed partial class Route : IRouteElement
 
         var slugs = request.SlugValues.ToArray();
         var given = new object?[1 + slugs.Length];
-        given[0] = ToRequestParameter(parameters[0].ParameterType, request);
+        given[0] = await ToRequestParameter(parameters[0].ParameterType, request);
 
         for (var index = 0; index < slugs.Length; index++)
             given[index + 1] = index + 1 < parameters.Length
@@ -178,14 +178,14 @@ public sealed partial class Route : IRouteElement
         return given;
     }
 
-    static Request ToRequestParameter(Type type, Request request)
+    static async ValueTask<Request> ToRequestParameter(Type type, Request request)
     {
         var isRequestSubclass = type != typeof(Request) && typeof(Request).IsAssignableFrom(type);
         if (!isRequestSubclass)
             return request;
 
         var rebuilt = Request.FromRequest(type, request);
-        rebuilt.AssertValid();
+        await rebuilt.AssertValidAsync();
         return rebuilt;
     }
 

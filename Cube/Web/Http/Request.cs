@@ -208,12 +208,18 @@ public class Request
 
     public ValidationReturn Validate() => validation ??= GetRule().Validate(GetValidatedInput(), "request");
 
+    public async Task<ValidationReturn> ValidateAsync() => validation ??= await GetRule().ValidateAsync(GetValidatedInput(), "request");
+
     public bool IsValid() => Validate().IsValid;
 
-    public void AssertValid()
+    public void AssertValid() => AssertValid(Validate());
+
+    public async Task AssertValidAsync() => AssertValid(await ValidateAsync());
+
+    void AssertValid(ValidationReturn validation)
     {
-        if (!IsValid())
-            throw new ResponseException($"Invalid request for {GetType().Name}", Response.UnprocessableContent(Validate().ToErrors()));
+        if (!validation.IsValid)
+            throw new ResponseException($"Invalid request for {GetType().Name}", Response.UnprocessableContent(validation.ToErrors()));
     }
 
     public object? Validated() => Validate().Result;

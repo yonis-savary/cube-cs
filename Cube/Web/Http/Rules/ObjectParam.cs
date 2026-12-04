@@ -34,14 +34,14 @@ public sealed class ObjectParam : Rule<ObjectParam>
 
     public ObjectParam WithRequiredKeys(params IEnumerable<string> keys) => SetOptional(keys, false);
 
-    public override ValidationReturn Validate(object? value, string? key = null)
+    protected internal override async ValueTask<ValidationReturn> ValidateCore(bool async, object? value, string? key)
     {
         if (value is null && IsNullable)
             return new ValidationReturn();
 
         value ??= Empty;
         if (value is not IReadOnlyDictionary<string, object?> values)
-            return Run([ValidationStep.Checker(_ => false, "{key} must be an object, got {value}")], value, new ValidationReturn(), key);
+            return await Run(async, [ValidationStep.Checker(_ => false, "{key} must be an object, got {value}")], value, new ValidationReturn(), key);
 
         var result = new ValidationReturn();
         var validated = new Dictionary<string, object?>();
@@ -59,14 +59,14 @@ public sealed class ObjectParam : Rule<ObjectParam>
                 continue;
             }
 
-            var child = rule.Validate(values.GetValueOrDefault(ruleKey), ruleKey);
+            var child = await rule.ValidateCore(async, values.GetValueOrDefault(ruleKey), ruleKey);
             if (child.IsValid)
                 validated[ruleKey] = child.Result;
             else
                 result.AddChildErrors(ruleKey, child);
         }
 
-        return result.IsValid ? RunSteps(validated, result, key) : result;
+        return result.IsValid ? await RunSteps(async, validated, result, key) : result;
     }
 
     ObjectParam SetOptional(IEnumerable<string> keys, bool optional)

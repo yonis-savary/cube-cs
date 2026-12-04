@@ -1,3 +1,5 @@
+using Cube.Core;
+
 namespace Cube.Web.Http.Rules;
 
 public abstract class Rule
@@ -20,16 +22,20 @@ public abstract class Rule
 
     public IReadOnlyDictionary<string, object?> Metadata => metadata;
 
-    public virtual ValidationReturn Validate(object? value, string? key = null) => RunSteps(value, new ValidationReturn(), key);
+    public ValidationReturn Validate(object? value, string? key = null) => SyncPath.Result(ValidateCore(false, value, key));
 
-    protected ValidationReturn RunSteps(object? value, ValidationReturn result, string? key) => Run(steps, value, result, key);
+    public Task<ValidationReturn> ValidateAsync(object? value, string? key = null) => ValidateCore(true, value, key).AsTask();
+
+    protected internal virtual ValueTask<ValidationReturn> ValidateCore(bool async, object? value, string? key) => RunSteps(async, value, new ValidationReturn(), key);
+
+    protected ValueTask<ValidationReturn> RunSteps(bool async, object? value, ValidationReturn result, string? key) => Run(async, steps, value, result, key);
 
     // The steps stop at the first failed check, so a later step can trust what an earlier one checked
-    protected static ValidationReturn Run(IEnumerable<ValidationStep> steps, object? value, ValidationReturn result, string? key)
+    protected static async ValueTask<ValidationReturn> Run(bool async, IEnumerable<ValidationStep> steps, object? value, ValidationReturn result, string? key)
     {
         foreach (var step in steps)
         {
-            value = step.Run(value, result, key ?? "value");
+            value = await step.Run(async, value, result, key ?? "value");
             if (!result.IsValid)
                 break;
         }

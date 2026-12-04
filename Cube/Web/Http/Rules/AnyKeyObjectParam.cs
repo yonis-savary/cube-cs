@@ -12,27 +12,27 @@ public sealed class AnyKeyObjectParam : Rule<AnyKeyObjectParam>
 
     public Rule ValueRule { get; }
 
-    public override ValidationReturn Validate(object? value, string? key = null)
+    protected internal override async ValueTask<ValidationReturn> ValidateCore(bool async, object? value, string? key)
     {
         if (value is null && IsNullable)
             return new ValidationReturn();
 
         value ??= Empty;
         if (value is not IReadOnlyDictionary<string, object?> values)
-            return Run([ValidationStep.Checker(_ => false, "{key} must be an object, got {value}")], value, new ValidationReturn(), key);
+            return await Run(async, [ValidationStep.Checker(_ => false, "{key} must be an object, got {value}")], value, new ValidationReturn(), key);
 
         var result = new ValidationReturn();
         var validated = new Dictionary<string, object?>();
 
         foreach (var (subKey, subValue) in values)
         {
-            var child = ValueRule.Validate(subValue, subKey);
+            var child = await ValueRule.ValidateCore(async, subValue, subKey);
             if (child.IsValid)
                 validated[subKey] = child.Result;
             else
                 result.AddChildErrors(subKey, child);
         }
 
-        return result.IsValid ? RunSteps(validated, result, key) : result;
+        return result.IsValid ? await RunSteps(async, validated, result, key) : result;
     }
 }

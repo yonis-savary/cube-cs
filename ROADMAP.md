@@ -4,8 +4,8 @@ What is left to build in cube-cs, features first, then tests.
 
 ## Features
 
-- **Async validation and authentication**: `Param.Model()`, `Param.Exists()` and the providers of
-  `Authentication` still read the database synchronously.
+- **Async authentication**: the providers of `Authentication` still read the database
+  synchronously.
 - **Documentation**: one page per subsystem in `docs/`, following the rules of Cube's, out of the
   README.
 - **NuGet**: a GitHub Action running `dotnet pack`, once the API is stable.

@@ -84,10 +84,8 @@ public sealed partial class Param : Rule<Param>
     {
         var (keyColumn, field) = ModelColumn<TModel>(column);
 
-        return ((Param)field.ToRule(nullable))
-            .WithValueCondition(value => Cube.Data.Models.Model<TModel>.ExistsWhere(new Dictionary<string, object?> { [keyColumn] = value }, database), $"{{key}} must be a valid {keyColumn} in table {TModel.Table}, got {{value}}")
-            .WithValueTransformer(value => Cube.Data.Models.Model<TModel>.FindWhere(new Dictionary<string, object?> { [keyColumn] = value }, with, database))
-            .WithMetadata(new Dictionary<string, object?> { [MetaType] = "model", [MetaModel] = typeof(TModel) });
+        return ExistsIn<TModel>((Param)field.ToRule(nullable), keyColumn, database)
+            .WithStep(ValidationStep.Transformer(async (value, async) => value is null ? null : await FindIn<TModel>(async, keyColumn, value, with, database)));
     }
 
     public static Param Exists<TModel>(string? column = null, bool nullable = false, Database? database = null)
@@ -95,10 +93,18 @@ public sealed partial class Param : Rule<Param>
     {
         var (keyColumn, field) = ModelColumn<TModel>(column);
 
-        return ((Param)field.ToRule(nullable))
-            .WithValueCondition(value => Cube.Data.Models.Model<TModel>.ExistsWhere(new Dictionary<string, object?> { [keyColumn] = value }, database), $"{{key}} must be a valid {keyColumn} in table {TModel.Table}, got {{value}}")
-            .WithMetadata(new Dictionary<string, object?> { [MetaType] = "model", [MetaModel] = typeof(TModel) });
+        return ExistsIn<TModel>((Param)field.ToRule(nullable), keyColumn, database);
     }
+
+    static Param ExistsIn<TModel>(Param rule, string keyColumn, Database? database) where TModel : Model<TModel>, IModelDescriptor, new() =>
+        rule
+            .WithStep(ValidationStep.Checker(
+                async (value, async) => value is null || await FindIn<TModel>(async, keyColumn, value, [], database) is not null,
+                $"{{key}} must be a valid {keyColumn} in table {TModel.Table}, got {{value}}"))
+            .WithMetadata(new Dictionary<string, object?> { [MetaType] = "model", [MetaModel] = typeof(TModel) });
+
+    static ValueTask<Data.Models.Model?> FindIn<TModel>(bool async, string keyColumn, object value, IEnumerable<string>? with, Database? database) where TModel : Model<TModel>, IModelDescriptor, new() =>
+        Data.Models.Model.FindWhereCore(async, typeof(TModel), new Dictionary<string, object?> { [keyColumn] = value }, with ?? [], database, default);
 
     public static ObjectParam Object(Dictionary<string, Rule>? rules = null, bool nullable = false) => new(rules, nullable);
 

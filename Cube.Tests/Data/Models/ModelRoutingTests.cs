@@ -56,4 +56,26 @@ public sealed class ModelRoutingTests(TestDatabases databases) : IClassFixture<T
             Assert.True(errors.ContainsKey("agency_id"));
         });
     }
+
+    [Theory]
+    [MemberData(nameof(TestDatabases.Drivers), MemberType = typeof(TestDatabases))]
+    public async Task ParamModelAndExistsReadTheDatabaseAsynchronously(string driver)
+    {
+        var database = databases.Get(driver);
+        var lyon = new Agency { Name = "Lyon" }.Save(database);
+
+        await Database.WithInstanceAsync(database, async () =>
+        {
+            var valid = Request.FromRequest<AttachProductRequest>(new Request("POST", "/attach", post: new Dictionary<string, object?> { ["agency"] = lyon.Id, ["agency_id"] = lyon.Id }));
+            var unknown = Request.FromRequest<AttachProductRequest>(new Request("POST", "/attach", post: new Dictionary<string, object?> { ["agency"] = 4242, ["agency_id"] = 4242 }));
+
+            Assert.True((await valid.ValidateAsync()).IsValid);
+            Assert.Equal("Lyon", valid.Validated<Agency>("agency")!.Name);
+
+            var errors = (await unknown.ValidateAsync()).Children;
+            Assert.Contains("agency must be a valid id in table agency, got 4242", errors["agency"].Messages);
+            Assert.True(errors.ContainsKey("agency_id"));
+            return 0;
+        });
+    }
 }

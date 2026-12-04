@@ -23,14 +23,14 @@ public sealed class ArrayParam : Rule<ArrayParam>
     public ArrayParam Size(int size) =>
         WithSize(count => count == size, $"{{key}} must be an array with exactly {size} items");
 
-    public override ValidationReturn Validate(object? value, string? key = null)
+    protected internal override async ValueTask<ValidationReturn> ValidateCore(bool async, object? value, string? key)
     {
         if (value is null)
             return IsNullable
                 ? new ValidationReturn()
-                : Run([ValidationStep.Checker(_ => false, "{key} cannot be null")], value, new ValidationReturn(), key);
+                : await Run(async, [ValidationStep.Checker(_ => false, "{key} cannot be null")], value, new ValidationReturn(), key);
 
-        var shapeReturn = Run(shape, value, new ValidationReturn(), key);
+        var shapeReturn = await Run(async, shape, value, new ValidationReturn(), key);
         if (!shapeReturn.IsValid)
             return shapeReturn;
 
@@ -39,14 +39,14 @@ public sealed class ArrayParam : Rule<ArrayParam>
 
         foreach (var (item, index) in ((IReadOnlyList<object?>)value).Select((item, index) => (item, index.ToString(CultureInfo.InvariantCulture))))
         {
-            var child = ChildRule.Validate(item, $"{key}.{index}");
+            var child = await ChildRule.ValidateCore(async, item, $"{key}.{index}");
             if (child.IsValid)
                 validated.Add(child.Result);
             else
                 result.AddChildErrors(index, child);
         }
 
-        return result.IsValid ? RunSteps(validated, result, key) : result;
+        return result.IsValid ? await RunSteps(async, validated, result, key) : result;
     }
 
     ArrayParam WithSize(Func<int, bool> check, string errorMessage)
