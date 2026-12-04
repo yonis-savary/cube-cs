@@ -3,33 +3,47 @@ using Cube.Core;
 using Cube.Env;
 using Cube.Env.Logging;
 using Cube.Env.Sessions;
+using Cube.Queues;
 using Cube.Web.Http;
 using Cube.Web.Routing;
+using Cube.Web.Runners;
 using Cube.Web.Websockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Cube.Web;
 
 public static class Server
 {
-    public static WebApplication Build(string[] args)
+    public static WebApplication Build(string[] args, WebProcessRunnersConfiguration? runners = null)
     {
-        var application = CreateApplication(args);
+        runners ??= WebProcessRunnersConfiguration.Resolve();
+        var application = CreateApplication(args, RunnersOf(runners));
         application.UseWebSockets();
         application.Run(Handle);
         return application;
     }
 
-    internal static WebApplication CreateApplication(string[] args)
+    internal static WebApplication CreateApplication(string[] args, IEnumerable<IHostedService>? services = null)
     {
         var builder = WebApplication.CreateSlimBuilder(args);
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton(Logger.Instance.Factory);
+        foreach (var service in services ?? [])
+            builder.Services.AddSingleton(service);
 
         return builder.Build();
+    }
+
+    static IEnumerable<IHostedService> RunnersOf(WebProcessRunnersConfiguration runners)
+    {
+        foreach (var queueType in runners.Queues)
+            yield return new QueueRunner((JobQueue)Injector.Instance.Instanciate(queueType));
+        if (runners.Scheduler)
+            yield return new SchedulerRunner();
     }
 
     public static Task Run(string[] args) => Build(args).RunAsync();

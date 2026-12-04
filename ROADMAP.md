@@ -4,8 +4,6 @@ What is left to build in cube-cs, features first, then tests.
 
 ## Features
 
-- **Queue workers and the scheduler inside the web process**, next to the `cube:queue` and
-  `routine:launch` commands.
 - **Async validation and authentication**: `Param.Model()`, `Param.Exists()` and the providers of
   `Authentication` still read the database synchronously.
 - **Documentation**: one page per subsystem in `docs/`, following the rules of Cube's, out of the

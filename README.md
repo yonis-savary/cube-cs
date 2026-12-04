@@ -1365,7 +1365,8 @@ public Response Store(StoreInvoiceRequest request, SendInvoices queue)
 ```
 
 `php do cube:queue` becomes `./App cube:queue -q SendInvoices`: it processes items until `SIGTERM`
-or Ctrl+C, finishing the current one first. `--flush` deletes every item. `ProcessNext()`,
+or Ctrl+C, finishing the current one first; the web process can run it too, see
+[In the web process](#in-the-web-process). `--flush` deletes every item. `ProcessNext()`,
 `Loop()`, `Stop()` and `Flush()` do the same from code.
 
 The driver comes from `QueueConfiguration(driver)`, or from `GetDriver()` overridden by one queue:
@@ -1408,6 +1409,26 @@ file, in `Storage/Scheduler`.
 `*`, a value, a list `1,15`, a range `9-17` or a step `*/5`. Sunday is `0` or `7`, and when both
 day fields are given a day matching either is enough, as crontab does. Times are those of the
 application timezone, see [Dates and timezone](#dates-and-timezone).
+
+### In the web process
+
+A deployment with one container can run its workers and its scheduler next to Kestrel instead of
+through `cube:queue` and a crontab. Nothing runs there unless `WebProcessRunnersConfiguration` says so:
+
+```csharp
+new WebProcessRunnersConfiguration(queues: [typeof(SendInvoices), typeof(ArchiveOrders)], scheduler: true);
+```
+
+| Runner | Does |
+|---|---|
+| `QueueRunner`, one per queue | runs `Loop()` until the server stops, the current item being finished first; a failure of the driver is logged and the loop restarts 5 seconds later |
+| `SchedulerRunner` | wakes at the start of each minute and does what `routine:launch` does, each task in its own process |
+
+Every web instance runs the configured runners. Workers share a queue as `cube:queue` processes do,
+which needs the database or Redis driver. The scheduler claims each minute in the `Cache` before
+launching it, so with several instances and a shared cache (`RedisCacheDriver`) only one launches
+the tasks of a minute; with the memory cache, each instance launches its own. Keep the crontab line
+off a server whose web process already runs the scheduler.
 
 ### Websockets
 
