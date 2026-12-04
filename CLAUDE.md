@@ -21,3 +21,4 @@ The [`guidelines/`](./guidelines) folder holds the rules for AI agents working o
 
 - Commits: @guidelines/commits.md
 - Documentation: @guidelines/documentation.md
+- Distribution (nothing on NuGet, used from a submodule): @guidelines/distribution.md
