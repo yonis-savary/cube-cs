@@ -911,6 +911,7 @@ override `Scope` or `Name` to choose them. `Manual` is printed by `cube:help <id
 | Command | Does |
 |---|---|
 | `cache:clear` | removes every entry of the application cache |
+| `cube:dispatch -e <event>` | dispatches an `Event` subclass, found by its full name or its end (`PostDeployment`), built by the injector |
 | `cube:help [identifier]` | lists the commands, or prints the manual of one |
 | `cube:queue -q <queue> [--flush]` | processes a queue until stopped, or empties it |
 | `cube:hello-world` | prints `Hello World !` |
@@ -1690,7 +1691,7 @@ assertion to chain. A wrong status fails with the body, which usually tells why.
 | `Console::print()`, colors, prompts | `Terminal.Print()`, `PrintError()`, `Table()`; no colors, and no prompt: a missing argument aborts |
 | `Console::chooseApplication()` | the project found above the binary, or `--directory` and `--namespace` |
 | `web:serve` runs `php -S` | runs Kestrel in the same process |
-| `cube:dispatch`, `unix:serve` | not ported yet: they come with their subsystems |
+| `unix:serve` | not ported yet: it comes with its subsystem |
 | `configuration:cache`, `test` | dropped: nothing to cache, and `dotnet test` runs the tests |
 | `PHPGlobalSession` (PHP's own sessions, by default), `RedisSession` | `MemorySessionStore` by default, `DatabaseSessionStore`, `RedisSessionStore` |
 | `MemorySession`, a session per request | `new Session()` outside a request is that: nothing stored without a cookie |

@@ -4,7 +4,7 @@ What is left to build in cube-cs, features first, then tests.
 
 ## Features
 
-- **`cube:dispatch`** and **`unix:serve`**.
+- **`unix:serve`**.
 - **A relay between instances** for the websocket `Emit()`, which only reaches the clients of its
   own process.
 - **Queue workers and the scheduler inside the web process**, next to the `cube:queue` and
