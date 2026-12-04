@@ -25,6 +25,10 @@ public Response Store(StoreProductRequest request) => ...;
 [ResourceResponse(typeof(ProductResource), IsArray = true)]
 public Response List(Request request) => ...;
 
+// {"webhook": <WebhookResource>, "secret": "whsec_abcdef"}
+[ResourceResponse(typeof(WebhookResource), Key = "webhook", Json = """{"secret": "whsec_abcdef"}""", Status = StatusCode.Created)]
+public Response CreateWebhook(Request request) => ...;
+
 [RawBody("text/csv")]
 [RawResponse(Status = StatusCode.Unauthorized, Json = """{"error": "expired"}""")]
 public Response Import(Request request) => ...;
@@ -35,16 +39,16 @@ public Response Import(Request request) => ...;
 | `Endpoint(summary)` | the summary, `Description` and `OperationId` (camelCase of the summary by default) |
 | `Hidden` | leaves the method or class out |
 | `ModelResponse(type)` | a model, `IsArray`, with the relations of `With` loaded |
-| `ResourceResponse(type)` | a resource, its schema and example made from the factory's model |
+| `ResourceResponse(type)` | a resource, its schema and example made from the factory's model; with `Key`, the resource sits under that key, beside the values of `Json` |
 | `ObjectResponse(type)` | any type, described by reflection |
 | `RawResponse` | a JSON example (`Json` or `File`), or a binary body for another `MimeType` |
 | `NoContentResponse(description)` | a `204` |
 | `RawBody(mimeType)` | a binary request body |
 | `NullableKeys(...)`, `OptionalKeys(...)` | on a resource: keys its example does not show as nullable or optional, `*` for array items (`lines.*.note`) |
 
-A resource or a `RawResponse` is described from its example: a string written as an RFC 3339
-date-time, as `DateTimeConfiguration` outputs dates by default, gets `"format": "date-time"`. Each
-model reached gets a component schema, with an example from its factory. Routes without
+A resource, a `RawResponse` or the `Json` of a `ResourceResponse` is described from its example: a
+string written as an RFC 3339 date-time, as `DateTimeConfiguration` outputs dates by default, gets
+`"format": "date-time"`. Each model reached gets a component schema, with an example from its factory. Routes without
 methods, `[Hidden]` routes, `Route.File()` and lambdas without `[Endpoint]` are left out and
 listed in the command output. Two operations with the same `operationId` stop the generation.
 `new BearerToken()` or `new ApiToken(headerName)` as `securityScheme` declares the authentication.

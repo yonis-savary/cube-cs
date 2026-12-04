@@ -110,6 +110,7 @@ what a Cube PHP developer looks for, and its counterpart
 | `Cube\Data\OpenAPI`, `OpenAPIGenerator` | `Cube.Web.OpenApi`, `OpenApiGenerator`: it reads the routes |
 | `#[Nullable]`, `#[Optional]` on a resource | `[NullableKeys]`, `[OptionalKeys]`: `Nullable` would hide `System.Nullable` |
 | `#[ObjectResponse]` given a `DataToObject` class | `[ObjectResponse(typeof(T))]`, any type, described by reflection |
+| `#[ObjectResponse]` given an array whose values may name a resource class | `[ResourceResponse(type, Key = "...", Json = "...")]`: one resource under a key, beside the values of `Json` |
 | `#[RawResponse]` given a PHP array | `[RawResponse(Json = "...")]`, a JSON text |
 | closures are left out of the document | lambdas too, unless they carry `[Endpoint]` |
 | `models:to-types` names a type after its table, dates as `Date` | after its class, dates and decimals as `string`, as the JSON holds them |

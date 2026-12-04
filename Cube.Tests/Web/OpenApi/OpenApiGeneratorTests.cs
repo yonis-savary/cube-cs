@@ -72,6 +72,12 @@ public class CatalogEndpoints
     [ResourceResponse(typeof(CatalogProductResource))]
     public Response Present(Request request, int id) => new();
 
+    [ResourceResponse(typeof(CatalogProductResource), Key = "product", Json = """{"token":"tok_abcdef","expires_at":"2026-12-04T10:00:00+01:00"}""", Status = StatusCode.Created)]
+    public Response Publish(Request request) => new();
+
+    [ResourceResponse(typeof(CatalogProductResource), IsArray = true, Key = "products")]
+    public Response Featured(Request request) => new();
+
     [RawResponse(Status = StatusCode.Unauthorized, Description = "Token expired", Json = """{"error":"expired"}""")]
     public ProductStock Stock(Request request, string code) => new(0, null, DateOnly.MinValue);
 
@@ -200,6 +206,43 @@ public sealed class OpenApiGeneratorTests
         Assert.Null(schema["properties"]!["label"]!["format"]);
         Assert.Equal("""{"type":["string","null"],"format":"date-time"}""", schema["properties"]!["created_at"]!.ToJsonString());
         Assert.NotNull(content["example"]!["label"]);
+    }
+
+    [Fact]
+    public void AResourceResponseCanSitUnderAKeyBesideOtherValues()
+    {
+        var content = Generate([Route.Post("/catalog/publish", endpoints.Publish)])["paths"]!["/catalog/publish"]!["post"]!["responses"]!["201"]!["content"]!["application/json"]!;
+
+        var schema = content["schema"]!;
+        Assert.Equal(new[] { "product", "token", "expires_at" }, schema["required"]!.AsArray().Select(key => key!.GetValue<string>()));
+        Assert.Equal(new[] { "id", "agency", "created_at" }, schema["properties"]!["product"]!["required"]!.AsArray().Select(key => key!.GetValue<string>()));
+        Assert.Equal("""{"type":["string","null"],"format":"date-time"}""", schema["properties"]!["product"]!["properties"]!["created_at"]!.ToJsonString());
+        Assert.Equal("""{"type":"string"}""", schema["properties"]!["token"]!.ToJsonString());
+        Assert.Equal("date-time", schema["properties"]!["expires_at"]!["format"]!.GetValue<string>());
+        Assert.Equal("tok_abcdef", content["example"]!["token"]!.GetValue<string>());
+        Assert.NotNull(content["example"]!["product"]!["id"]);
+    }
+
+    [Fact]
+    public void AResourceListCanSitUnderAKey()
+    {
+        var schema = Generate([Route.Get("/catalog/featured", endpoints.Featured)])["paths"]!["/catalog/featured"]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!;
+
+        Assert.Equal("array", schema["properties"]!["products"]!["type"]!.GetValue<string>());
+        Assert.Equal(new[] { "products" }, schema["required"]!.AsArray().Select(key => key!.GetValue<string>()));
+    }
+
+    [Theory]
+    [InlineData(null, """{"token":"x"}""", "no Key")]
+    [InlineData("product", """["x"]""", "must be an object")]
+    [InlineData("product", """{"product":1}""", "already holds the key [product]")]
+    public void AMisplacedResourceKeyStopsTheGeneration(string? key, string json, string message)
+    {
+        var attribute = new ResourceResponseAttribute(typeof(CatalogProductResource)) { Key = key, Json = json };
+
+        var exception = Assert.Throws<InvalidOperationException>(() => attribute.Describe(new SchemaBuilder()));
+
+        Assert.Contains(message, exception.Message);
     }
 
     [Fact]
