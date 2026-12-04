@@ -17,14 +17,19 @@ public static class Server
 {
     public static WebApplication Build(string[] args)
     {
+        var application = CreateApplication(args);
+        application.UseWebSockets();
+        application.Run(Handle);
+        return application;
+    }
+
+    internal static WebApplication CreateApplication(string[] args)
+    {
         var builder = WebApplication.CreateSlimBuilder(args);
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton(Logger.Instance.Factory);
 
-        var application = builder.Build();
-        application.UseWebSockets();
-        application.Run(Handle);
-        return application;
+        return builder.Build();
     }
 
     public static Task Run(string[] args) => Build(args).RunAsync();

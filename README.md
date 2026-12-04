@@ -269,6 +269,35 @@ A controller is discovered: adding the class is enough. `Server.Build(args)` giv
 listens where `ASPNETCORE_URLS` says. Every request is logged as `GET /products 200 3ms`, and
 the scope holds the `Request`, so the `Injector` gives it to any class built during the request.
 
+### Unix socket server
+
+`unix:serve <path>` serves an API on a unix socket, for callers on the same machine only: whoever
+can open the socket file, which gets the permissions of the process `umask`. It starts from an
+**empty router**, without your controllers nor your `WebApi`s, and dispatches `SocketServerSetup`
+before listening so its listeners declare what it serves
+
+```csharp
+public sealed class SocketRoutes : EventListener
+{
+    public override void Register(EventDispatcher events) =>
+        events.On<SocketServerSetup>(setup => setup.Router.Group("/internal", routes: [
+            Route.Get("/ping", () => Response.Ok("up")),
+        ]));
+}
+```
+
+```sh
+./App unix:serve /run/shop.sock
+curl --unix-socket /run/shop.sock http://localhost/internal/ping
+```
+
+During a request `Router.Instance` is the socket router. Requests run concurrently, each in its own
+scope, as over HTTP. An existing socket file nothing answers on is the leftover of a killed server
+and is removed; one a server still listens on stops the command. The file is removed when the server
+stops. `new UnixSocketServer(path, router, events).Build()` gives the `WebApplication` before it
+runs. To serve the whole application on a socket instead, give Kestrel a unix address:
+`ASPNETCORE_URLS=http://unix:/run/shop.sock ./App web:serve`.
+
 ### Routes
 
 | Factory | Accepted methods |
@@ -927,6 +956,7 @@ override `Scope` or `Name` to choose them. `Manual` is printed by `cube:help <id
 | `routine:generate` | prints the crontab line running `routine:launch` |
 | `routine:launch` | starts the scheduled tasks due now, each in its own process |
 | `routine:run <class> <method> [--without-lock]` | runs one scheduled task |
+| `unix:serve <path>` | serves the routes `SocketServerSetup` listeners declare on a unix socket |
 | `web:serve [port]` | serves the application, on `localhost:<port>` when given, otherwise where `ASPNETCORE_URLS` says |
 
 `make:migration` and `models:generate` write in your sources. They find your project from the
@@ -1691,7 +1721,7 @@ assertion to chain. A wrong status fails with the body, which usually tells why.
 | `Console::print()`, colors, prompts | `Terminal.Print()`, `PrintError()`, `Table()`; no colors, and no prompt: a missing argument aborts |
 | `Console::chooseApplication()` | the project found above the binary, or `--directory` and `--namespace` |
 | `web:serve` runs `php -S` | runs Kestrel in the same process |
-| `unix:serve` | not ported yet: it comes with its subsystem |
+| `unix:serve`, one request at a time with `RequestContext` | concurrent requests, each in its own scope; `Router::require()` files are routes declared in C# |
 | `configuration:cache`, `test` | dropped: nothing to cache, and `dotnet test` runs the tests |
 | `PHPGlobalSession` (PHP's own sessions, by default), `RedisSession` | `MemorySessionStore` by default, `DatabaseSessionStore`, `RedisSessionStore` |
 | `MemorySession`, a session per request | `new Session()` outside a request is that: nothing stored without a cookie |
