@@ -17,8 +17,8 @@ public sealed class AuthController : Controller
             Route.Post("/logout", Logout)));
     }
 
-    public static Response Login(LoginRequest request) =>
-        Authentication.Instance.Attempt(request.Validated<string>("email")!, request.Validated<string>("password"))
+    public static async Task<Response> Login(LoginRequest request) =>
+        await Authentication.Instance.AttemptAsync(request.Validated<string>("email")!, request.Validated<string>("password"))
             ? Response.Json(Authentication.Instance.User<Customer>())
             : Response.Unauthorized("Wrong email or password");
 

@@ -1,3 +1,4 @@
+using Cube.Core;
 using Cube.Data.Models;
 
 namespace Cube.Security.Providers;
@@ -16,5 +17,9 @@ public class ModelAuthentication : IAuthenticationProvider
 
     public virtual IReadOnlyList<string> CredentialFields => [];
 
-    public virtual Model? UserById(object id) => Model.FindByKey(ModelType, id);
+    public Model? UserById(object id) => SyncPath.Result(UserByIdCore(false, id));
+
+    public Task<Model?> UserByIdAsync(object id) => UserByIdCore(true, id).AsTask();
+
+    protected virtual ValueTask<Model?> UserByIdCore(bool async, object id) => Model.FindByKeyCore(async, ModelType, id, null, default);
 }

@@ -1,3 +1,4 @@
+using Cube.Core;
 using Cube.Data.Models;
 
 namespace Cube.Security.Providers;
@@ -23,13 +24,17 @@ public class PasswordAuthentication(Type model, IReadOnlyList<string> loginField
     public static string HashPassword(string password, string? salt = null) =>
         BCrypt.Net.BCrypt.HashPassword(password + salt, WorkFactor);
 
-    public Model? Attempt(string identifier, string? password = null)
+    public Model? Attempt(string identifier, string? password = null) => SyncPath.Result(AttemptCore(false, identifier, password));
+
+    public Task<Model?> AttemptAsync(string identifier, string? password = null) => AttemptCore(true, identifier, password).AsTask();
+
+    async ValueTask<Model?> AttemptCore(bool async, string identifier, string? password)
     {
         password ??= "";
         var prototype = Model.Instanciate(ModelType);
         var table = prototype.GetTable();
 
-        var candidates = Model.SelectQuery<Model>(prototype)
+        var candidates = await Model.SelectQuery<Model>(prototype)
             .WhereGroup(group =>
             {
                 foreach (var (field, index) in LoginFields.Select((field, index) => (field, index)))
@@ -40,7 +45,7 @@ public class PasswordAuthentication(Type model, IReadOnlyList<string> loginField
                 }
             })
             .WithLimit(2)
-            .Fetch();
+            .FetchCore(async, null, default);
 
         if (candidates.Count != 1)
             return Decoy(password);
@@ -54,7 +59,8 @@ public class PasswordAuthentication(Type model, IReadOnlyList<string> loginField
         return Verify(salted, storedHash) ? WithoutCredentials(user) : null;
     }
 
-    public override Model? UserById(object id) => base.UserById(id) is { } user ? WithoutCredentials(user) : null;
+    protected override async ValueTask<Model?> UserByIdCore(bool async, object id) =>
+        await base.UserByIdCore(async, id) is { } user ? WithoutCredentials(user) : null;
 
     protected Model WithoutCredentials(Model user)
     {

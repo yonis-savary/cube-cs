@@ -6,16 +6,16 @@ namespace Cube.Security;
 
 public sealed partial class BearerAuthentication(Authentication authentication) : IRouteMiddleware
 {
-    public Task<Response> Handle(Request request, Func<Request, Task<Response>> next)
+    public async Task<Response> Handle(Request request, Func<Request, Task<Response>> next)
     {
         if (TokenOf(request) is not { } token)
-            return next(request);
-        if (token != "" && authentication.AttemptBearerToken(token))
-            return next(request);
+            return await next(request);
+        if (token != "" && await authentication.AttemptBearerTokenAsync(token))
+            return await next(request);
 
         // RFC 6750 §3: a refused token is answered with the scheme and the invalid_token error code
-        return Task.FromResult(Response.Unauthorized("Invalid bearer token")
-            .WithHeaders(new Dictionary<string, string> { ["WWW-Authenticate"] = "Bearer error=\"invalid_token\"" }));
+        return Response.Unauthorized("Invalid bearer token")
+            .WithHeaders(new Dictionary<string, string> { ["WWW-Authenticate"] = "Bearer error=\"invalid_token\"" });
     }
 
     public static string? TokenOf(Request request) =>

@@ -32,7 +32,7 @@ public sealed partial class RememberMe(
         if (Authentication.IsLogged() || TokenOf(request) is not { } token || await RememberedUserOf(true, token) is not { } userId)
             return await next(request);
 
-        if (!Authentication.LoginById(userId))
+        if (!await Authentication.LoginByIdAsync(userId))
         {
             await DropToken(true, token);
             return await next(request);

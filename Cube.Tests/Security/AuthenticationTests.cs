@@ -112,6 +112,31 @@ public sealed class AuthenticationTests(TestDatabases databases) : IClassFixture
         Assert.False(user.Data.ContainsKey("password"));
     }
 
+    [Theory]
+    [MemberData(nameof(TestDatabases.Drivers), MemberType = typeof(TestDatabases))]
+    public async Task TheAsyncTwinsReadTheUserAsynchronously(string driver)
+    {
+        var database = Seed(driver);
+        var byPassword = AuthenticationWith(ByEmailOrLogin);
+        var byId = AuthenticationWith(ByEmailOrLogin);
+        var byToken = AuthenticationWith(new TokenAuthentication());
+
+        await Database.WithInstanceAsync(database, async () =>
+        {
+            Assert.False(await byPassword.AttemptAsync("ada", "wrong horse"));
+            Assert.True(await byPassword.AttemptAsync("ada", "correct horse"));
+            Assert.False(await byId.LoginByIdAsync(42L));
+            Assert.True(await byId.LoginByIdAsync(2L));
+            Assert.True(await byToken.AttemptBearerTokenAsync("ada-token"));
+            return 0;
+        });
+
+        Assert.Equal(1L, byPassword.UserId());
+        Assert.Equal("bob", byId.User<Customer>().Login);
+        Assert.False(byId.User().Data.ContainsKey("password"));
+        Assert.Equal(1L, byToken.UserId());
+    }
+
     [Fact]
     public void LoginByIdRefusesAnUnknownUser()
     {

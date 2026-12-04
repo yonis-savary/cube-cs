@@ -779,8 +779,8 @@ public static async Task<Response> Place(PlacePurchaseRequest request)
 
 Both go through the same code, so they build the same SQL. A model given to a route by its slug
 is found asynchronously, and so are the models `Param.Model()` and `Param.Exists()` check while a
-route validates its request. The providers of `Authentication` still read the database
-synchronously. Migrations and plans stay synchronous: they run from the command line.
+route validates its request, and the users the providers of `Authentication` look for. Migrations
+and plans stay synchronous: they run from the command line.
 
 ## What step 4 provides
 
@@ -1031,9 +1031,9 @@ new AuthenticationConfiguration(new PasswordAuthentication(typeof(Customer), ["e
 Then, in a controller:
 
 ```csharp
-public Response Login(LoginRequest request)
+public async Task<Response> Login(LoginRequest request)
 {
-    if (!Authentication.Instance.Attempt(request.Validated<string>("login")!, request.Validated<string>("password")))
+    if (!await Authentication.Instance.AttemptAsync(request.Validated<string>("login")!, request.Validated<string>("password")))
         return Response.Unauthorized("Wrong login or password");
 
     return Response.Json(Authentication.Instance.User<Customer>());
@@ -1050,6 +1050,12 @@ are never stored.
 | `ModelAuthentication(typeof(Customer))` | finds users by primary key, checks nothing |
 | `PasswordAuthentication(model, loginFields, passwordField, saltField?)` | `Attempt()` checks a bcrypt hash, salted with `saltField` when given |
 | your class implementing `IVerifiesBearerTokens` | `UserByBearerToken()` answers the user of a token |
+
+`Attempt()`, `AttemptBearerToken()` and `LoginById()` have `Async` twins, which `BearerAuthentication`
+and `RememberMe` use: the built-in providers then read the database without holding a thread. A
+provider of your own implements `UserById`, `Attempt` and `UserByBearerToken`; `UserByIdAsync`,
+`AttemptAsync` and `UserByBearerTokenAsync` default to them. A subclass of `ModelAuthentication`
+changes how a user is found by overriding `UserByIdCore(async, id)`.
 
 `PasswordAuthentication` verifies the `$2y$` hashes of PHP's `password_hash()`, and
 `PasswordAuthentication.HashPassword(password, salt?)` makes new ones. An unknown login still runs

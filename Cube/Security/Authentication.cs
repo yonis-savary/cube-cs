@@ -22,13 +22,18 @@ public sealed class Authentication(AuthenticationConfiguration configuration, Se
 
     SessionNamespace Storage => (session ?? Session.Instance).Namespace(typeof(Authentication).FullName!);
 
-    public bool Attempt(string login, string? password = null)
+    public bool Attempt(string login, string? password = null) => SyncPath.Result(AttemptCore(false, login, password));
+
+    public Task<bool> AttemptAsync(string login, string? password = null) => AttemptCore(true, login, password).AsTask();
+
+    async ValueTask<bool> AttemptCore(bool async, string login, string? password)
     {
         if (Provider is not IVerifiesCredentials verifier)
             throw new InvalidOperationException($"[{Provider.GetType().FullName}] cannot verify credentials: Attempt() needs a provider implementing [{typeof(IVerifiesCredentials).FullName}]");
 
         ResetSession();
-        if (verifier.Attempt(login, password) is not { } user)
+        var user = async ? await verifier.AttemptAsync(login, password) : verifier.Attempt(login, password);
+        if (user is null)
         {
             new FailedAuthentication(login).Dispatch(Events);
             return false;
@@ -38,12 +43,17 @@ public sealed class Authentication(AuthenticationConfiguration configuration, Se
         return true;
     }
 
-    public bool AttemptBearerToken(string token)
+    public bool AttemptBearerToken(string token) => SyncPath.Result(AttemptBearerTokenCore(false, token));
+
+    public Task<bool> AttemptBearerTokenAsync(string token) => AttemptBearerTokenCore(true, token).AsTask();
+
+    async ValueTask<bool> AttemptBearerTokenCore(bool async, string token)
     {
         if (Provider is not IVerifiesBearerTokens verifier)
             throw new InvalidOperationException($"[{Provider.GetType().FullName}] cannot verify bearer tokens: AttemptBearerToken() needs a provider implementing [{typeof(IVerifiesBearerTokens).FullName}]");
 
-        bearerUser = verifier.UserByBearerToken(token) is { } user ? Rebuild(user.GetType(), ToSessionData(user)) : null;
+        var user = async ? await verifier.UserByBearerTokenAsync(token) : verifier.UserByBearerToken(token);
+        bearerUser = user is null ? null : Rebuild(user.GetType(), ToSessionData(user));
         return bearerUser is not null;
     }
 
@@ -58,9 +68,13 @@ public sealed class Authentication(AuthenticationConfiguration configuration, Se
         new LoggedInUser(user, user.GetId()).Dispatch(Events);
     }
 
-    public bool LoginById(object id)
+    public bool LoginById(object id) => SyncPath.Result(LoginByIdCore(false, id));
+
+    public Task<bool> LoginByIdAsync(object id) => LoginByIdCore(true, id).AsTask();
+
+    async ValueTask<bool> LoginByIdCore(bool async, object id)
     {
-        if (Provider.UserById(id) is not { } user)
+        if ((async ? await Provider.UserByIdAsync(id) : Provider.UserById(id)) is not { } user)
             return false;
 
         Login(user);
