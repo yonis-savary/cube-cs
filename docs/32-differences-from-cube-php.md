@@ -95,6 +95,7 @@ what a Cube PHP developer looks for, and its counterpart
 | `websocket:serve`, Ratchet on its own port, `Broadcast` over HTTP | the HTTP process and port, `Emit()` through a relay: in memory, or Redis across instances |
 | `BroadcastConfiguration`, `broadcastSecret`, the internal HTTP port | `WebsocketConfiguration(relay)`: Redis carries the emits, no port to open |
 | `Channel::authorize()` with the PSR request | `Authorize()` with a `Request`, returning a `Task` |
+| overriding the Ratchet `subscribe()`, `unsubscribe()` and `dispatch()` | `OnSubscribe()`, `OnUnsubscribe()` and `Deliver()` per subscriber |
 | `lockParams()`, `redirect()` | dropped: `GetPath()` builds a path, and the websocket origin is the application |
 | a refused origin or an unknown path closes the connection | answers `403` or `404` before the upgrade |
 | `ModelAPI` | not ported |

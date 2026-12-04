@@ -1,7 +1,9 @@
+using System.Text;
 using System.Text.Json;
 using Cube.Helpers;
 using Cube.Web.Http;
 using Cube.Web.Http.Rules;
+using Cube.Web.Websockets.Relays;
 
 namespace Cube.Web.Websockets;
 
@@ -14,6 +16,16 @@ public abstract class Channel
     Routing.Route Pattern => pattern ??= new Routing.Route(Route, static () => { });
 
     public abstract Task<string?> Authorize(IReadOnlyDictionary<string, string> slugs, Request request);
+
+    public virtual Task OnSubscribe(ChannelSubscriber subscriber) => Task.CompletedTask;
+
+    public virtual Task OnUnsubscribe(ChannelSubscriber subscriber) => Task.CompletedTask;
+
+    public virtual async Task<bool> Deliver(ChannelSubscriber subscriber, WebsocketSignal signal)
+    {
+        await subscriber.SendJson(Encoding.UTF8.GetBytes(signal.Payload));
+        return true;
+    }
 
     public virtual Rule? GetMessageRule() => null;
 

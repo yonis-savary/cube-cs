@@ -67,6 +67,9 @@ public sealed class WebsocketRouter : Component<WebsocketRouter>
         }
 
         await SubscribeToTheRelay();
+        if (!await Subscribe(subscriber, logger))
+            return;
+
         subscribers[subscriber.Id] = subscriber;
         logger.LogInformation("{Channel} new subscriber {Id} ({Path})", channel.GetType().Name, subscriber.Id, request.Path);
         try
@@ -81,6 +84,7 @@ public sealed class WebsocketRouter : Component<WebsocketRouter>
         {
             subscribers.TryRemove(subscriber.Id, out _);
             logger.LogInformation("Websocket closed ({Id})", subscriber.Id);
+            await Unsubscribe(subscriber, logger);
         }
     }
 
@@ -90,25 +94,62 @@ public sealed class WebsocketRouter : Component<WebsocketRouter>
     public async Task<int> Dispatch(WebsocketSignal signal, Logger? logger = null)
     {
         logger ??= Logger.Instance;
-        var json = Encoding.UTF8.GetBytes(signal.Payload);
         var targets = subscribers.Values.Where(subscriber => subscriber.Channel.GetType().FullName == signal.Channel && subscriber.Path == signal.Path).ToArray();
 
-        var sent = await Task.WhenAll(targets.Select(async subscriber =>
-        {
-            try
-            {
-                await subscriber.SendJson(json);
-                return true;
-            }
-            catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException)
-            {
-                return false;
-            }
-        }));
+        var sent = await Task.WhenAll(targets.Select(subscriber => Deliver(subscriber, signal, logger)));
 
         var count = sent.Count(success => success);
         logger.LogInformation("{Channel} dispatched an event to {Count} subscribers ({Path})", signal.Channel, count, signal.Path);
         return count;
+    }
+
+    // OnSubscribe() runs before the subscriber is listed, so its message is the first the client receives
+    static async Task<bool> Subscribe(ChannelSubscriber subscriber, Logger logger)
+    {
+        try
+        {
+            await subscriber.Channel.OnSubscribe(subscriber);
+        }
+        catch (Exception exception) when (exception is not WebSocketException)
+        {
+            logger.LogError(exception, "{Channel} failed to subscribe {Id}", subscriber.Channel.GetType().Name, subscriber.Id);
+            await subscriber.Send(new { error = "Internal error" });
+            await subscriber.Close(WebSocketCloseStatus.InternalServerError);
+            return false;
+        }
+
+        return true;
+    }
+
+    // Unsubscribing runs in the finally of Handle(): an exception there would hide the one that ended the connection
+    static async Task Unsubscribe(ChannelSubscriber subscriber, Logger logger)
+    {
+        try
+        {
+            await subscriber.Channel.OnUnsubscribe(subscriber);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "{Channel} failed to unsubscribe {Id}", subscriber.Channel.GetType().Name, subscriber.Id);
+        }
+    }
+
+    // A failing Deliver() misses its own subscriber only: the others of the signal still receive it
+    static async Task<bool> Deliver(ChannelSubscriber subscriber, WebsocketSignal signal, Logger logger)
+    {
+        try
+        {
+            return await subscriber.Channel.Deliver(subscriber, signal);
+        }
+        catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException)
+        {
+            return false;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "{Channel} failed to deliver to {Id}", subscriber.Channel.GetType().Name, subscriber.Id);
+            return false;
+        }
     }
 
     // A relay that failed to subscribe, Redis being down, is tried again by the next client

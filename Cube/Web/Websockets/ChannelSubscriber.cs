@@ -51,6 +51,7 @@ public sealed class ChannelSubscriber(Channel channel, string path, IReadOnlyDic
         return ++messagesInWindow <= maxMessagesPerMinute;
     }
 
+    // Waiting for the client to acknowledge the close, as CloseAsync() does, would hold the dispatch closing it
     public Task Close(WebSocketCloseStatus status = WebSocketCloseStatus.NormalClosure, string? reason = null, CancellationToken cancellation = default) =>
-        IsOpen ? socket.CloseAsync(status, reason, cancellation) : Task.CompletedTask;
+        IsOpen ? socket.CloseOutputAsync(status, reason, cancellation) : Task.CompletedTask;
 }

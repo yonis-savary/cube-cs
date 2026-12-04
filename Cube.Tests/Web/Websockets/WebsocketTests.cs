@@ -1,6 +1,7 @@
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using Cube.Helpers;
 using Cube.Web;
 using Cube.Web.Websockets;
 using Cube.Web.Websockets.Relays;
@@ -85,6 +86,54 @@ public sealed class WebsocketTests : IAsyncLifetime
 
         Assert.Equal(1, reached);
         Assert.Equal("""{"status":"late"}""", await Receive(client));
+    }
+
+    [Fact]
+    public async Task OnSubscribeSendsTheFirstMessageAndOnUnsubscribeRunsOnceTheClientIsGone()
+    {
+        var client = await Connect("/test-websockets/devices/1");
+
+        var connection = (IReadOnlyDictionary<string, object?>)JsonHelpers.Parse((await Receive(client))!)!;
+        Assert.Equal("connection", connection["type"]);
+        var id = Guid.Parse((string)connection["uuid"]!);
+
+        await client.CloseAsync(WebSocketCloseStatus.NormalClosure, null, Cancellation);
+        client.Dispose();
+        for (var wait = 0; wait < 100 && !DeviceChannel.Unsubscribed.ContainsKey(id); wait++)
+            await Task.Delay(20, Cancellation);
+
+        Assert.False(DeviceChannel.Unsubscribed[id]);
+    }
+
+    [Fact]
+    public async Task AFailingOnSubscribeClosesTheConnection()
+    {
+        using var client = await Connect("/test-websockets/devices/0");
+
+        Assert.Equal("""{"error":"Internal error"}""", await Receive(client));
+        Assert.Null(await Receive(client));
+        Assert.Equal(WebSocketCloseStatus.InternalServerError, client.CloseStatus);
+    }
+
+    [Fact]
+    public async Task DeliverDecidesWhatEachSubscriberReceives()
+    {
+        using var first = await Connect("/test-websockets/devices/2");
+        using var second = await Connect("/test-websockets/devices/2");
+        var firstId = (string)((IReadOnlyDictionary<string, object?>)JsonHelpers.Parse((await Receive(first))!)!)["uuid"]!;
+        await Receive(second);
+        await WaitForSubscribers(2, "/test-websockets/devices/2");
+        var channel = typeof(DeviceChannel).FullName!;
+
+        Assert.Equal(0, await WebsocketRouter.Instance.Dispatch(new WebsocketSignal(channel, "/test-websockets/devices/2", """{"skip":true}""")));
+        Assert.Equal(2, await WebsocketRouter.Instance.Dispatch(new WebsocketSignal(channel, "/test-websockets/devices/2", """{"name":"deploy"}""")));
+        Assert.Equal($$$"""{"type":"event","delivery":"{{{firstId}}}","payload":{"name":"deploy"}}""", await Receive(first));
+        Assert.Contains("\"delivery\"", await Receive(second));
+
+        await WebsocketRouter.Instance.GetChannel<DeviceChannel>().Emit(new { disconnect = "Key revoked" }, 2);
+        Assert.Equal("""{"type":"disconnect","reason":"Key revoked"}""", await Receive(first));
+        Assert.Null(await Receive(first));
+        Assert.Equal("Key revoked", first.CloseStatusDescription);
     }
 
     [Fact]

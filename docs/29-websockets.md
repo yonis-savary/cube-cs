@@ -35,6 +35,57 @@ await new OrderChannel().Emit(new { status = "shipped" }, order.Id);   // to eve
 invalid JSON, a message failing the rule, or a message whose `OnMessage()` throws receives
 `{"error": ...}` and stays connected.
 
+## Reacting to a client joining or leaving
+
+`OnSubscribe()` runs once `Authorize()` accepted the client, in the same scope, before the client
+receives anything else: emits reach it only once it returns. `OnUnsubscribe()` runs once the client is
+gone, whichever side closed it or when the connection dropped, after it left
+`WebsocketRouter.Subscribers`.
+
+```csharp
+public sealed class DeviceChannel : Channel
+{
+    public override async Task OnSubscribe(ChannelSubscriber subscriber)
+    {
+        await subscriber.Send(new { type = "connection", uuid = subscriber.Id });   // to this client only
+        await History.Instance.Write("device.connected", subscriber.Request.GetHeader("X-Device-Name"));
+    }
+
+    public override Task OnUnsubscribe(ChannelSubscriber subscriber) =>
+        History.Instance.Write("device.disconnected", subscriber.Id);
+}
+```
+
+An exception in `OnSubscribe()` is logged, the client receives `{"error": "Internal error"}` and is
+closed, and `OnUnsubscribe()` does not run. An exception in `OnUnsubscribe()` is logged.
+
+## Choosing what each subscriber receives
+
+An emit reaches each subscriber of its path through `Deliver()`, which by default sends the emitted
+JSON as is. Override it to filter subscribers, send each one a different message, or close them; it
+answers whether it sent something:
+
+```csharp
+public override async Task<bool> Deliver(ChannelSubscriber subscriber, WebsocketSignal signal)
+{
+    var payload = (IReadOnlyDictionary<string, object?>)JsonHelpers.Parse(signal.Payload)!;
+    if (!listeners.Listens(subscriber.Id, (string)payload["event"]!))
+        return false;
+
+    var delivery = await Delivery.Create(subscriber.Id, payload);
+    await subscriber.Send(new { type = "event", delivery = delivery.Id, payload });
+    return true;
+}
+```
+
+`Deliver()` runs on the process holding the subscriber, behind any relay, so it may reach the
+database. It does not run in the subscriber's handshake scope: read the client from
+`subscriber.Request`, not from `Session.Instance`. `subscriber.Close()` sends the close frame without
+waiting for the client's answer, so a dispatch never waits on a slow client. An exception in
+`Deliver()` is logged and misses that subscriber only.
+
+## Reference
+
 | `WebsocketConfiguration` option | Default | Does |
 |---|---|---|
 | `allowedOrigins` | the `CorsConfiguration` ones | origins a browser may connect from, `*` for any; a connection without `Origin` is accepted |
@@ -58,7 +109,7 @@ Applications sharing a Redis are kept apart by their identifier. A process subsc
 when its first client connects, and tries again on the next client when Redis was unreachable; an
 emit published while it was unreachable is lost, as Redis keeps no pub/sub history. With a relay, an
 emit cannot know how many clients it reached: `WebsocketRouter.Dispatch(signal)` answers how many
-clients of this process received a signal. Another relay implements `IWebsocketRelay`:
+clients of this process a `Deliver()` sent something to. Another relay implements `IWebsocketRelay`:
 `Publish(signal)` and `Subscribe(deliver)`.
 
 [← Queues](./28-queues.md) · [Contents](./README.md) · [Unix socket server →](./30-unix-socket-server.md)
