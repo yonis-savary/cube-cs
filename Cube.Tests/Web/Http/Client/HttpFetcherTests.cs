@@ -226,4 +226,29 @@ public sealed class HttpFetcherTests : IAsyncLifetime
         Assert.Equal(404, (await fetcher.Get("https://unreachable.test/a/b", cancellation: Cancellation)).Response!.Status);
         Assert.Equal(HttpFetchFailure.Unreachable, (await new HttpFetcher().Get("http://nowhere.invalid/", cancellation: Cancellation)).Failure);
     }
+
+    [Fact]
+    public async Task AFetcherWithASocketPathReachesTheServerListeningOnIt()
+    {
+        var socketPath = Path.Combine(Path.GetTempPath(), $"cube-fetcher-{Guid.NewGuid():N}.sock");
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenUnixSocket(socketPath));
+        await using var sandbox = builder.Build();
+        sandbox.MapPost("/runs", async (HttpContext context) => $"{context.Request.Host} {await new StreamReader(context.Request.Body).ReadToEndAsync()}");
+        await sandbox.StartAsync(Cancellation);
+
+        try
+        {
+            using var fetcher = new UnixSocketFetcher(socketPath);
+            var result = await fetcher.Send(new HttpFetchRequest("POST", new Uri("http://sandbox/runs"), body: Encoding.UTF8.GetBytes("ping")), Cancellation);
+
+            Assert.Equal("sandbox ping", result.Response!.Text);
+            Assert.Equal(HttpFetchFailure.Unreachable, (await new UnixSocketFetcher(socketPath + ".missing").Get("http://sandbox/runs", cancellation: Cancellation)).Failure);
+        }
+        finally
+        {
+            await sandbox.StopAsync(Cancellation);
+            File.Delete(socketPath);
+        }
+    }
 }

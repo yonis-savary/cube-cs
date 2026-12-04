@@ -40,6 +40,7 @@ public sealed class FaviconFetcher : HttpFetcher
 | `MaxBodyBytes` | 16 MiB | bytes received for one response; more is a `TooLarge` failure |
 | `MaxRedirections` | `10` | redirections the default `HandleRedirection()` follows |
 | `UserAgent` | `Mozilla/5.0 (compatible; cube-cs)` | sent unless the request has its own `User-Agent` |
+| `UnixSocketPath` | `null` | sends every request to the server listening on this socket, see below |
 
 The body is never decompressed, so a small compressed body cannot grow past `MaxBodyBytes`.
 
@@ -53,6 +54,21 @@ one. A DNS answer changing between the check and the connection cannot get aroun
 fetcher ignores the `HTTP_PROXY` variables, since the proxy itself would be the address reached.
 
 `IpAddresses.IsPublic(IPAddress)` gives the same check for your own use.
+
+## Reaching a server on a Unix socket
+
+A service of the same machine may listen on a socket file rather than a port. Give its path, and
+every request reaches it, whatever the host of its URL; the host still goes in the `Host` header.
+No proxy is used.
+
+```csharp
+public sealed class RendererFetcher : HttpFetcher
+{
+    public override string? UnixSocketPath => "/run/renderer/renderer.sock";
+}
+
+var result = await new RendererFetcher().Send(new HttpFetchRequest("POST", new Uri("http://renderer/pdf"), body: html));
+```
 
 ## Choosing which redirection to follow
 

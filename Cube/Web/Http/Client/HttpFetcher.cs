@@ -22,6 +22,9 @@ public class HttpFetcher : IDisposable
 
     public virtual string UserAgent => "Mozilla/5.0 (compatible; cube-cs)";
 
+    // Every request goes to the server listening on this socket, whatever the host of its URL
+    public virtual string? UnixSocketPath => null;
+
     public static Uri? ResolveUrl(Uri baseUrl, string reference) =>
         Uri.TryCreate(baseUrl, reference.Trim(), out var resolved) && IsHttp(resolved) ? resolved : null;
 
@@ -149,8 +152,10 @@ public class HttpFetcher : IDisposable
         AllowAutoRedirect = false,
         AutomaticDecompression = DecompressionMethods.None,
         UseCookies = false,
-        UseProxy = !IsPublicOnly,
-        ConnectCallback = IsPublicOnly ? ConnectToPublicAddresses : null,
+        UseProxy = !IsPublicOnly && UnixSocketPath is null,
+        ConnectCallback = UnixSocketPath is { } socketPath ? (_, cancellation) => ConnectToUnixSocket(socketPath, cancellation)
+            : IsPublicOnly ? ConnectToPublicAddresses
+            : null,
     })
     {
         Timeout = System.Threading.Timeout.InfiniteTimeSpan,
@@ -168,6 +173,21 @@ public class HttpFetcher : IDisposable
         try
         {
             await socket.ConnectAsync(addresses, context.DnsEndPoint.Port, cancellation);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+
+    static async ValueTask<Stream> ConnectToUnixSocket(string path, CancellationToken cancellation)
+    {
+        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        try
+        {
+            await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), cancellation);
             return new NetworkStream(socket, ownsSocket: true);
         }
         catch

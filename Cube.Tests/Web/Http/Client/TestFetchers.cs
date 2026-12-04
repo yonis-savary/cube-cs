@@ -34,3 +34,8 @@ public sealed class FaviconFetcher : HttpFetcher
 {
     public override long MaxBodyBytes => 20;
 }
+
+public sealed class UnixSocketFetcher(string path) : HttpFetcher
+{
+    public override string? UnixSocketPath => path;
+}
