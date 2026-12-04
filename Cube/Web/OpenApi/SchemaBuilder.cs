@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Cube.Core;
 using Cube.Data.Models;
 using Cube.Data.Sql;
@@ -12,7 +13,7 @@ using Cube.Web.Routing;
 
 namespace Cube.Web.OpenApi;
 
-internal sealed class SchemaBuilder
+internal sealed partial class SchemaBuilder
 {
     public const string ValidationErrors = "ValidationErrors";
 
@@ -115,6 +116,7 @@ internal sealed class SchemaBuilder
         JsonArray values => ArrayOf(FromData(values[0])),
         JsonValue value => value.GetValueKind() switch
         {
+            JsonValueKind.String when Rfc3339DateTime().IsMatch(value.GetValue<string>()) => new JsonObject { ["type"] = "string", ["format"] = "date-time" },
             JsonValueKind.String => new JsonObject { ["type"] = "string" },
             JsonValueKind.True or JsonValueKind.False => new JsonObject { ["type"] = "boolean" },
             JsonValueKind.Number when value.TryGetValue<long>(out _) => new JsonObject { ["type"] = "integer" },
@@ -395,6 +397,10 @@ internal sealed class SchemaBuilder
 
         return nullableKeys.Contains(path) ? Nullable(schema) : schema;
     }
+
+    // RFC 3339 date-time, as DateTimeConfiguration writes it with its RFC 3339 output formats
+    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")]
+    private static partial Regex Rfc3339DateTime();
 
     static IEnumerable<(string Key, JsonObject Child)> ChildrenOf(JsonObject schema) => schema switch
     {

@@ -42,7 +42,9 @@ public Response Import(Request request) => ...;
 | `RawBody(mimeType)` | a binary request body |
 | `NullableKeys(...)`, `OptionalKeys(...)` | on a resource: keys its example does not show as nullable or optional, `*` for array items (`lines.*.note`) |
 
-Each model reached gets a component schema, with an example from its factory. Routes without
+A resource or a `RawResponse` is described from its example: a string written as an RFC 3339
+date-time, as `DateTimeConfiguration` outputs dates by default, gets `"format": "date-time"`. Each
+model reached gets a component schema, with an example from its factory. Routes without
 methods, `[Hidden]` routes, `Route.File()` and lambdas without `[Endpoint]` are left out and
 listed in the command output. Two operations with the same `operationId` stop the generation.
 `new BearerToken()` or `new ApiToken(headerName)` as `securityScheme` declares the authentication.

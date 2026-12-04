@@ -33,7 +33,7 @@ public sealed class ProductSearchRequest : Request
 }
 
 [OptionalKeys("label")]
-[NullableKeys("agency")]
+[NullableKeys("agency", "created_at")]
 public sealed class CatalogProductResource : ModelResource<Product>
 {
     public override object ToOutput(Product product) => new
@@ -41,6 +41,7 @@ public sealed class CatalogProductResource : ModelResource<Product>
         id = product.Id,
         label = product.Name,
         agency = product.Agency.Load()?.Name,
+        created_at = product.CreatedAt,
     };
 }
 
@@ -194,8 +195,10 @@ public sealed class OpenApiGeneratorTests
         var content = Generate([Route.Get("/catalog/{id}", endpoints.Present)])["paths"]!["/catalog/{id}"]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!;
 
         var schema = content["schema"]!;
-        Assert.Equal(new[] { "id", "agency" }, schema["required"]!.AsArray().Select(key => key!.GetValue<string>()));
+        Assert.Equal(new[] { "id", "agency", "created_at" }, schema["required"]!.AsArray().Select(key => key!.GetValue<string>()));
         Assert.Equal("string", schema["properties"]!["label"]!["type"]!.GetValue<string>());
+        Assert.Null(schema["properties"]!["label"]!["format"]);
+        Assert.Equal("""{"type":["string","null"],"format":"date-time"}""", schema["properties"]!["created_at"]!.ToJsonString());
         Assert.NotNull(content["example"]!["label"]);
     }
 
