@@ -33,6 +33,9 @@ public sealed partial class Response
 
     public string? FilePath { get; private init; }
 
+    // Content built in memory, sent as is: an archive, an image, anything that is not text
+    public byte[]? Content { get; private init; }
+
     public bool IsOk => Status / 100 == 2;
 
     public static Response FromContent(int status, object? content = null) =>
@@ -64,6 +67,16 @@ public sealed partial class Response
 
     public static Response Download(string path, int status = StatusCode.Ok, string? attachmentFile = null) =>
         File(path, status, attachmentFile ?? Path.GetFileName(path));
+
+    public static Response Bytes(byte[] content, string contentType = MimeTypes.Default, string? attachmentFile = null, int status = StatusCode.Ok)
+    {
+        var response = new Response(status) { Content = content }
+            .WithHeaders(new Dictionary<string, string> { ["Content-Type"] = contentType });
+
+        return attachmentFile is null
+            ? response
+            : response.WithHeaders(new Dictionary<string, string> { ["Content-Disposition"] = AttachmentDisposition(Path.GetFileName(attachmentFile)) });
+    }
 
     public static Response FromThrowable(Exception exception)
     {
@@ -218,6 +231,8 @@ public sealed partial class Response
 
         if (FilePath is not null)
             await http.SendFileAsync(FilePath, cancellation);
+        else if (Content is not null)
+            await http.Body.WriteAsync(Content, cancellation);
         else if (Body != "")
             await http.Body.WriteAsync(Encoding.UTF8.GetBytes(Body), cancellation);
     }

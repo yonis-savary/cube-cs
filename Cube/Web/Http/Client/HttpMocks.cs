@@ -32,7 +32,7 @@ public sealed class HttpMocks : Component<HttpMocks>
 
         routed.SlugValues = route.MatchPath(routed.Path)!;
         var response = await route.Invoke(routed);
-        var body = response.FilePath is { } file ? await File.ReadAllBytesAsync(file) : Encoding.UTF8.GetBytes(response.Body);
+        var body = response.FilePath is { } file ? await File.ReadAllBytesAsync(file) : response.Content ?? Encoding.UTF8.GetBytes(response.Body);
         return new HttpFetchResponse(response.Status, response.Headers, body, request.Url);
     }
 }

@@ -37,6 +37,7 @@ middlewares. `Controller` is a `WebApi` that must declare routes.
 |---|---|
 | `Response.File(path, status, attachmentFile?)` | sends a file, typed from its extension |
 | `Response.Download(path, status, attachmentFile?)` | sends it as an attachment, named after the file unless given |
+| `Response.Bytes(content, contentType?, attachmentFile?, status?)` | sends bytes built in memory (an archive, an image), as an attachment when named; `application/octet-stream` by default |
 | `Route.File("/robots.txt", "Public/robots.txt")` | a `GET` route serving one file, `404` when it is missing |
 | `new StaticServer("Public")` | a `WebApi` serving the files of a directory, `index.html` on `/` |
 | `new AssetServer("/assets/{file}", ["Assets"])` | serves the first file whose path ends with the slug |

@@ -46,6 +46,23 @@ public sealed class FileResponseTests : IDisposable
     }
 
     [Fact]
+    public async Task BytesAreSentAsIs()
+    {
+        byte[] archive = [0x50, 0x4B, 0x03, 0x04, 0xFF, 0x00, 0xC3];
+        var response = Response.Bytes(archive, attachmentFile: "backup.zip");
+
+        var context = new DefaultHttpContext();
+        context.Response.Body = new MemoryStream();
+        await response.WriteTo(context.Response, TestContext.Current.CancellationToken);
+
+        Assert.Equal(archive, ((MemoryStream)context.Response.Body).ToArray());
+        Assert.Equal("application/octet-stream", response.GetHeader("Content-Type"));
+        Assert.Equal("attachment; filename=\"backup.zip\"; filename*=UTF-8''backup.zip", response.GetHeader("Content-Disposition"));
+        Assert.Equal("image/png", Response.Bytes([0x89], "image/png").GetHeader("Content-Type"));
+        Assert.Null(Response.Bytes([0x89]).GetHeader("Content-Disposition"));
+    }
+
+    [Fact]
     public async Task ARouteServesAFile()
     {
         var router = new Router(new RouterConfiguration(loadControllers: false));

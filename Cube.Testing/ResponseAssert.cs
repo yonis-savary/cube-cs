@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cube.Web.Http;
@@ -12,7 +13,12 @@ public sealed class ResponseAssert(Response response)
     public int Status => Response.Status;
 
     /// <summary>The body sent, read from the file for a file response.</summary>
-    public string Body => Response.FilePath is { } path ? File.ReadAllText(path) : Response.Body;
+    public string Body => Encoding.UTF8.GetString(Bytes);
+
+    /// <summary>The bytes sent, for a body that is not text.</summary>
+    public byte[] Bytes => Response.FilePath is { } path
+        ? File.ReadAllBytes(path)
+        : Response.Content ?? Encoding.UTF8.GetBytes(Response.Body);
 
     public JsonElement Json() => JsonDocument.Parse(Body).RootElement.Clone();
 
