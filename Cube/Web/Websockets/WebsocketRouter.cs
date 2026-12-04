@@ -133,7 +133,7 @@ public sealed class WebsocketRouter : Component<WebsocketRouter>
             var received = await socket.ReceiveAsync(buffer, cancellation);
             if (received.MessageType == WebSocketMessageType.Close)
             {
-                await subscriber.Close(cancellation: cancellation);
+                await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, cancellation);
                 return;
             }
 
