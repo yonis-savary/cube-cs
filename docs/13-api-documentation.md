@@ -1,0 +1,70 @@
+[← Controllers and responses](./12-controllers-and-responses.md) · [Contents](./README.md) · [Database and queries →](./14-database-and-queries.md)
+
+# API documentation
+
+`make:openapi` writes an OpenAPI 3.1 document describing every route, to `Storage/openapi.json`
+unless `OpenApiConfiguration(outputFile, title, version, securityScheme)` says otherwise. It reads
+what the router already knows:
+
+| From | Gives |
+|---|---|
+| a typed slug `{int:id}` | its schema, a custom pattern for a regex |
+| an untyped slug | the schema of the callback parameter receiving it, the primary key for a model |
+| the rules of the `Request` subclass | the JSON body of a `POST`, `PUT` or `PATCH` route, the query parameters otherwise, and a `422` |
+| a model slug | a `404` |
+| the return type | `void` or `Task`: `204`; a model: its schema, plus `204` when nullable; another type: its schema by reflection; `Response` or `object`: nothing |
+| response attributes | of the middlewares, then the class, then the method, a later one replacing the same status |
+
+Attributes describe what the code cannot say:
+
+```csharp
+[Endpoint("Store a product", OperationId = "storeProduct")]
+[ModelResponse(typeof(Product), Status = StatusCode.Created, With = ["agency"])]
+public Response Store(StoreProductRequest request) => ...;
+
+[ResourceResponse(typeof(ProductResource), IsArray = true)]
+public Response List(Request request) => ...;
+
+[RawBody("text/csv")]
+[RawResponse(Status = StatusCode.Unauthorized, Json = """{"error": "expired"}""")]
+public Response Import(Request request) => ...;
+```
+
+| Attribute | Does |
+|---|---|
+| `Endpoint(summary)` | the summary, `Description` and `OperationId` (camelCase of the summary by default) |
+| `Hidden` | leaves the method or class out |
+| `ModelResponse(type)` | a model, `IsArray`, with the relations of `With` loaded |
+| `ResourceResponse(type)` | a resource, its schema and example made from the factory's model |
+| `ObjectResponse(type)` | any type, described by reflection |
+| `RawResponse` | a JSON example (`Json` or `File`), or a binary body for another `MimeType` |
+| `NoContentResponse(description)` | a `204` |
+| `RawBody(mimeType)` | a binary request body |
+| `NullableKeys(...)`, `OptionalKeys(...)` | on a resource: keys its example does not show as nullable or optional, `*` for array items (`lines.*.note`) |
+
+Each model reached gets a component schema, with an example from its factory. Routes without
+methods, `[Hidden]` routes, `Route.File()` and lambdas without `[Endpoint]` are left out and
+listed in the command output. Two operations with the same `operationId` stop the generation.
+`new BearerToken()` or `new ApiToken(headerName)` as `securityScheme` declares the authentication.
+
+## TypeScript types
+
+`models:to-types` writes a TypeScript type per model to `Storage/cube-types.ts`, or to the file of
+`ToTypesConfiguration(outputFile)`:
+
+```ts
+export type Product = {
+    id: number
+    name: string
+    price?: string
+    release_date?: string
+    agency_id?: number
+    agency?: Agency
+}
+export type Products = Array<Product>
+```
+
+Decimals and dates are strings, as in the JSON Cube writes. A nullable field and a `HasMany` are
+optional, a `HasOne` is optional when its key is nullable.
+
+[← Controllers and responses](./12-controllers-and-responses.md) · [Contents](./README.md) · [Database and queries →](./14-database-and-queries.md)

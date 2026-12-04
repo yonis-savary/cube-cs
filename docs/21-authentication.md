@@ -1,0 +1,76 @@
+[← Sessions](./20-sessions.md) · [Contents](./README.md) · [User storage →](./22-user-storage.md)
+
+# Authentication
+
+`Authentication` keeps the logged user in its own session namespace. Declare its provider in your
+configuration:
+
+```csharp
+new AuthenticationConfiguration(new PasswordAuthentication(typeof(Customer), ["email", "login"], "password"))
+```
+
+Then, in a controller:
+
+```csharp
+public async Task<Response> Login(LoginRequest request)
+{
+    if (!await Authentication.Instance.AttemptAsync(request.Validated<string>("login")!, request.Validated<string>("password")))
+        return Response.Unauthorized("Wrong login or password");
+
+    return Response.Json(Authentication.Instance.User<Customer>());
+}
+```
+
+`Login(user)` and `LoginById(id)` log a user in without credentials, `Logout()` forgets them, and
+both regenerate the session id. `IsLogged()`, `User()`, `User<TUser>()` and `UserId()` read the
+logged user back, rebuilt from the session without a query: the credential fields of the provider
+are never stored.
+
+| Provider | Does |
+|---|---|
+| `ModelAuthentication(typeof(Customer))` | finds users by primary key, checks nothing |
+| `PasswordAuthentication(model, loginFields, passwordField, saltField?)` | `Attempt()` checks a bcrypt hash, salted with `saltField` when given |
+| your class implementing `IVerifiesBearerTokens` | `UserByBearerToken()` answers the user of a token |
+
+`Attempt()`, `AttemptBearerToken()` and `LoginById()` have `Async` twins, which `BearerAuthentication`
+and `RememberMe` use: the built-in providers then read the database without holding a thread. A
+provider of your own implements `UserById`, `Attempt` and `UserByBearerToken`; `UserByIdAsync`,
+`AttemptAsync` and `UserByBearerTokenAsync` default to them. A subclass of `ModelAuthentication`
+changes how a user is found by overriding `UserByIdCore(async, id)`.
+
+`PasswordAuthentication` verifies the `$2y$` hashes of PHP's `password_hash()`, and
+`PasswordAuthentication.HashPassword(password, salt?)` makes new ones. An unknown login still runs
+one verification, so a response time does not tell which logins exist.
+
+## Middlewares
+
+| Middleware | Does |
+|---|---|
+| `BearerAuthentication` | logs in the user of an `Authorization: Bearer` token for this request only; a refused token answers `401` with `WWW-Authenticate: Bearer error="invalid_token"` |
+| `CrossOriginProtection` | refuses `POST`, `PUT`, `PATCH` and `DELETE` sent from another site, `403` |
+| `AuthenticationMiddleware<TSelf>` | your permission check, with `Guard()` |
+
+`CrossOriginProtection` lets a request through when `Sec-Fetch-Site` says `same-origin` or
+`none`, or when its `Origin` is listed in `CrossOriginProtectionConfiguration(trustedOrigins)`.
+Without `Sec-Fetch-Site`, it compares `Origin` with `Host`, and lets through the clients that send
+no `Origin` at all. Together with the `SameSite=Lax` session cookie, it replaces CSRF tokens.
+
+A permission middleware answers the permissions of the current user, and the response for those
+missing:
+
+```csharp
+public sealed class StaffOnly : AuthenticationMiddleware<StaffOnly>
+{
+    public override IEnumerable<string> GetUserPermissions() => Authentication.Instance.User<Staff>().Permissions;
+
+    public override Response GetErrorResponse(IReadOnlyList<string> missingPermissions) => Response.Forbidden();
+}
+
+StaffOnly.Guard(["products.read"], router =>
+{
+    router.AddRoutes(Route.Get("/products", List));
+    StaffOnly.Guard(["products.write"], nested => nested.AddRoutes(Route.Post("/products", Store)), router);
+});                                                          // POST /products needs both permissions
+```
+
+[← Sessions](./20-sessions.md) · [Contents](./README.md) · [User storage →](./22-user-storage.md)

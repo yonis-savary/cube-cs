@@ -1,0 +1,91 @@
+[← Routing and middlewares](./10-routing-and-middlewares.md) · [Contents](./README.md) · [Controllers and responses →](./12-controllers-and-responses.md)
+
+# Requests and validation
+
+`Request` normalizes the input once: `"true"`/`"on"`, `"false"`/`"off"` and `"null"` (any case) in
+the query string and in a form become real values, and a JSON object body fills `Post`. A request
+class declares its rules
+
+```csharp
+public sealed class StoreProductRequest : Request
+{
+    public override Rule GetRules() => Param.Object(new()
+    {
+        ["name"] = Param.String(),
+        ["price_dollar"] = Param.Float(nullable: true).Optional(),
+        ["managers"] = Param.Array(Param.Object(new() { ["email"] = Param.Email() })),
+    });
+}
+
+static Response Store(StoreProductRequest request)
+{
+    var name = request.Validated<string>("name");   // trimmed
+    var price = request.Validated<double?>("price_dollar");   // null when it was not sent
+    return Response.Created(request.Validated());
+}
+```
+
+An invalid request answers `422` with errors keyed like the input: a list of messages per field, an
+object per nested object, and the failing items of a list under their index
+(`{"managers":{"1":{"email":["email must be an email, got bad"]}}}`).
+
+| Reader | Gives |
+|---|---|
+| `GetParam(name, default)` / `GetParams(keys)` | values of `All()` |
+| `All()`, `Query`, `Post` | the query string merged with the body (the query string wins), or one bag |
+| `Body`, `GetJson()`, `IsJson` | the raw body, the body decoded as JSON |
+| `GetHeader(name)`, `Headers`, `Cookies`, `Ip`, `Method`, `Path` | the request line and its context |
+| `Validate()`, `ValidateAsync()`, `IsValid()`, `Validated()`, `Validated<T>(key)`, `Only(keys)` | the validation, memoized |
+
+`GetValidatedSource()` chooses what the rules see: `Merged` (default), `Body` (the body alone, a
+JSON list included) or `RawBody` (the raw string).
+
+| Rule | Accepts |
+|---|---|
+| `Param.String(trim, nullable)` | any scalar, as a trimmed string |
+| `Param.Integer()`, `Param.Float()` | a number or a numeric string, as `long` or `double` |
+| `Param.Boolean()` | any scalar: `true`, `"on"`, `"true"`, `"yes"`, `"1"` are `true` |
+| `Param.Email()`, `Url()`, `Uuid()`, `Date()`, `Datetime(addTimeIfMissing)` | a string in that format, kept as is |
+| `Param.Object(rules)`, `Param.Array(rule)`, `Param.AnyKeyObject(rule)` | an object, a list, a map with unknown keys |
+
+A rule is required unless `.Optional()`, and refuses `null` unless `nullable`. Rules chain
+`.Default(value)`, `.InArray(...)`, `.IsBetween(min, max)`, `.WithCondition(check, "{key} must be even, got {value}")`,
+`.WithValueCondition(...)` (lets `null` through) and `.WithTransformer(...)`. Objects add `With`,
+`Without`, `WithOptionalKeys` and `WithRequiredKeys`, lists `MinSize`, `MaxSize` and `Size`.
+
+A route validates its request with `ValidateAsync()`, so `Param.Model()` and `Param.Exists()` read
+the database without holding a thread; `Validate()` runs the same rules synchronously. A step of
+your own reaching I/O takes both paths, the way the framework's do:
+
+```csharp
+Param.String().WithStep(ValidationStep.Checker(
+    async (value, async) => async ? await Coupons.ExistsAsync(value) : Coupons.Exists(value),
+    "{key} must be a known coupon, got {value}"));
+```
+
+## Uploads
+
+A multipart form gives its files as `Upload`s, written to temporary files that are deleted when the
+request ends, unless `Move()` took them:
+
+```csharp
+public sealed class StoreInvoiceRequest : Request
+{
+    public override Rule GetRules() => Param.Object(new()
+    {
+        ["reference"] = Param.String(),
+        ["scan"] = new UploadRule().WithMaxSize(2 * Upload.MB).WithMimeType("application/pdf"),
+        ["attachments"] = Param.Array(new UploadRule()).Optional(),   // "attachments[]" inputs
+    });
+}
+
+var path = request.Validated<Upload>("scan")!.Move("Invoices", $"{reference}.pdf");   // Storage/Invoices, null on failure, logged
+```
+
+`GetUpload(name)` and `GetUploads(name)` read them without validation. `UploadRule.FromBase64()`
+reads a base64 string or a data URI, whose declared type must match the content, and
+`UploadRule.FromRawBody()` reads the whole body of a request validating `RequestSource.RawBody`,
+bytes untouched. `WithMimeType()` checks the type found in the content, from its first bytes:
+images, PDF, ZIP, gzip, MP3, Ogg, MP4, and text.
+
+[← Routing and middlewares](./10-routing-and-middlewares.md) · [Contents](./README.md) · [Controllers and responses →](./12-controllers-and-responses.md)
