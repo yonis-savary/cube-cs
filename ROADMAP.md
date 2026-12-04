@@ -4,8 +4,6 @@ What is left to build in cube-cs, features first, then tests.
 
 ## Features
 
-- **`DateTimeConfiguration`**: dates stored in UTC and the application timezone, as Cube PHP now
-  does. Today cube-cs stays in UTC and the scheduler follows the local time of the server.
 - **`cube:dispatch`** and **`unix:serve`**.
 - **A relay between instances** for the websocket `Emit()`, which only reaches the clients of its
   own process.

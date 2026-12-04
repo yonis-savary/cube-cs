@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Cube.Data;
 using Cube.Data.Models;
 using Cube.Helpers;
 using Microsoft.AspNetCore.Http;
@@ -9,7 +10,7 @@ namespace Cube.Web.Http;
 
 public sealed partial class Response
 {
-    internal static readonly JsonSerializerOptions JsonOptions = new() { Converters = { new ModelJsonConverter() } };
+    internal static readonly JsonSerializerOptions JsonOptions = new() { Converters = { new ModelJsonConverter(), new DateTimeJsonConverter() } };
 
     readonly Dictionary<string, string> headers = new(StringComparer.OrdinalIgnoreCase);
     readonly List<ResponseCookie> cookies = [];

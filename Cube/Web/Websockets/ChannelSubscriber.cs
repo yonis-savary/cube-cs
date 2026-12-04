@@ -1,14 +1,11 @@
 using System.Net.WebSockets;
 using System.Text.Json;
-using Cube.Data.Models;
 using Cube.Web.Http;
 
 namespace Cube.Web.Websockets;
 
 public sealed class ChannelSubscriber(Channel channel, string path, IReadOnlyDictionary<string, string> slugs, Request request, WebSocket socket)
 {
-    static readonly JsonSerializerOptions JsonOptions = new() { Converters = { new ModelJsonConverter() } };
-
     readonly SemaphoreSlim sending = new(1, 1);
     DateTimeOffset windowStart = DateTimeOffset.MinValue;
     int messagesInWindow;
@@ -28,7 +25,7 @@ public sealed class ChannelSubscriber(Channel channel, string path, IReadOnlyDic
     // A WebSocket accepts one send at a time: concurrent emits to the same subscriber wait for each other
     public async Task Send(object? data, CancellationToken cancellation = default)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(data, JsonOptions);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(data, Response.JsonOptions);
         await sending.WaitAsync(cancellation);
         try
         {

@@ -654,8 +654,49 @@ A model returned by a callback, alone or in a list, is written as JSON by `ToDic
 | `Integer`, `Float`, `Boolean` | `long`, `double`, `bool` | number, boolean |
 | `Decimal` | `decimal` | string, with the scale of the field: `"120.00"` on every driver |
 | `Date` | `DateOnly` | `"2026-04-15"` |
-| `Datetime`, `Timestamp` | `DateTime`, UTC | `"2026-03-01T09:30:00+00:00"` |
+| `Datetime`, `Timestamp` | `DateTime`, UTC | `"2026-03-01T10:30:00+01:00"`, in the application timezone, see [Dates and timezone](#dates-and-timezone) |
 | `Json`, `Jsonb` | dictionaries, lists and scalars | as is |
+
+### Dates and timezone
+
+The database stores UTC and a model holds a `DateTime` of kind `Utc`. The application works in its
+own timezone, set with `DateTimeConfiguration`, UTC without one
+
+```csharp
+new DateTimeConfiguration(timezone: Env("APP_TIMEZONE"));   // APP_TIMEZONE=Europe/Paris
+new DateTimeConfiguration(outputFormat: "yyyy-MM-dd HH:mm:ss");   // how a date with a time is answered, RFC 3339 by default
+```
+
+A name that is not a timezone identifier (`Europe/Paris`, `UTC`) throws when the configuration is
+built. The timezone applies at the edges, never to what a model holds:
+
+| Where | What happens |
+|---|---|
+| a model field is given a string or a `DateTime` without offset nor kind | read in the application timezone, kept in UTC |
+| a model field is given a value with an offset, a `DateTime` of kind `Utc` or `Local` | converted to UTC |
+| a model is read from the database | the stored time is read as UTC |
+| a model, a `DateTime` or a `DateTimeOffset` is written in a JSON response or a websocket message | converted to the application timezone, written with `outputFormat` |
+| the scheduler matches its cron expressions | against the time of the application timezone |
+
+```csharp
+// APP_TIMEZONE=Europe/Paris
+meeting.StartsAt = new DateTime(2026, 12, 1, 10, 0, 0);   // 10:00 in Paris, held as 09:00 UTC
+meeting.Save();                                           // stored 2026-12-01 09:00:00
+Response.Json(meeting);                                   // "starts_at": "2026-12-01T10:00:00+01:00"
+DateTimeConfiguration.Resolve().Now();                    // the current time in Paris
+DateTimeConfiguration.Resolve().ToApplicationTime(meeting.StartsAt!.Value);   // a DateTimeOffset in Paris
+```
+
+A time that a daylight saving change skips is moved forward, as PHP does: 02:30 on the last Sunday of
+March in Paris becomes 03:30. An `outputFormat` that is not RFC 3339 (`yyyy-MM-dd'T'HH:mm:sszzz`,
+`yyyy-MM-dd'T'HH:mm:ss.fffzzz`, `o`) answers model times as plain strings in the OpenAPI document.
+
+What is left to you:
+
+- `Where()` and `Set()` of a query write a `DateTime` without kind as is, as the stored UTC time; a
+  raw query answers the stored UTC time without kind.
+- a SQL date function groups by UTC days (`DATE(starts_at)`): prefer bounds computed in C#.
+- a `Date` field is a calendar day and is never converted.
 
 ### Engines
 
@@ -1334,8 +1375,8 @@ file, in `Storage/Scheduler`.
 
 `CronExpression` reads five fields (minute, hour, day of the month, month, day of the week), each
 `*`, a value, a list `1,15`, a range `9-17` or a step `*/5`. Sunday is `0` or `7`, and when both
-day fields are given a day matching either is enough, as crontab does. Times are local to the
-server.
+day fields are given a day matching either is enough, as crontab does. Times are those of the
+application timezone, see [Dates and timezone](#dates-and-timezone).
 
 ### Websockets
 
@@ -1636,7 +1677,8 @@ assertion to chain. A wrong status fails with the body, which usually tells why.
 | loading an unknown relation logs an error | throws, listing the relations of the model |
 | a `HasOne` bound with an unsaved model fails on `reload()` | saved after its owner |
 | `limit()`, `FieldComparaison` | `WithLimit()`, `FieldComparison` |
-| `DateTimeConfiguration`, `ping()`, `keepAlive()`, `fromPDO()` | not ported yet; the pool replaces the reconnection |
+| `ping()`, `keepAlive()`, `fromPDO()` | not ported; the pool replaces the reconnection |
+| `DateTimeConfiguration(outputFormat, timezone, storageTimezone)` | `DateTimeConfiguration(timezone, outputFormat)`: a .NET format string, the storage always in UTC, and models holding UTC rather than the application timezone |
 | migration files returning an anonymous class, ordered by file name | classes extending `Migration`, ordered by `Name`, which defaults to the class name |
 | `RawSQLMigration` built with its scripts | an abstract `RawSqlMigration` answering `UpScript` and `DownScript` |
 | `setLoggingFunction()` on the migration manager | the `Logger` |

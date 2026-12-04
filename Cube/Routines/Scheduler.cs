@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using Cube.Core;
+using Cube.Data;
 using Cube.Env;
 using Cube.Env.Logging;
 using Microsoft.Extensions.Logging;
@@ -58,7 +59,7 @@ public sealed class Scheduler : Component<Scheduler>
 
     public async Task Launch(DateTime? now = null, Func<ScheduledTask, Task<int>>? runner = null, Logger? logger = null)
     {
-        now ??= DateTime.Now;
+        now ??= DateTimeConfiguration.Resolve().Now().DateTime;
         runner ??= RunInChildProcess;
         logger ??= Logger.Instance;
 

@@ -164,7 +164,7 @@ internal sealed class SchemaBuilder
         var prototype = Model.Instanciate(modelType);
         var properties = new JsonObject();
         foreach (var field in prototype.GetFields().Values)
-            properties[field.Name] = FromRule(field.ToRule());
+            properties[field.Name] = FromRule(field.ToResponseRule());
 
         var required = new JsonArray([.. prototype.GetFields().Keys.Select(key => (JsonNode?)key)]);
         foreach (var relation in prototype.GetRelations())

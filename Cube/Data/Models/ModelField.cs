@@ -197,7 +197,7 @@ public sealed class ModelField(string name)
                 FieldType.Boolean => value is bool boolean ? boolean : TrueWords.Contains(Convert.ToString(value, CultureInfo.InvariantCulture)!.ToLowerInvariant()),
                 FieldType.String => value as string ?? Convert.ToString(value, CultureInfo.InvariantCulture),
                 FieldType.Date => ToDate(value),
-                FieldType.Datetime or FieldType.Timestamp => ToTime(value),
+                FieldType.Datetime or FieldType.Timestamp => ToTime(value, DateTimeConfiguration.Resolve().TimeZone),
                 _ => value,
             };
         }
@@ -212,6 +212,7 @@ public sealed class ModelField(string name)
         null => null,
         string json when HoldsJson => JsonHelpers.Parse(json),
         _ when HoldsJson => value,
+        _ when HoldsATime => ToTime(value, TimeZoneInfo.Utc),
         _ => Parse(value),
     };
 
@@ -226,7 +227,7 @@ public sealed class ModelField(string name)
     public object? ToOutput(object? value) => HoldsJson ? value : Parse(value) switch
     {
         DateOnly date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-        DateTime moment => new DateTimeOffset(moment).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture),
+        DateTime moment => DateTimeConfiguration.Resolve().Format(moment),
         // With its scale: SQLite gives back 120 for a 120.00 MySQL and Postgres keep, and the JSON must not depend on the driver
         decimal number when DecimalScale is { } scale => decimal.Round(number, scale, MidpointRounding.AwayFromZero).ToString($"F{scale}", CultureInfo.InvariantCulture),
         decimal number => number.ToString(CultureInfo.InvariantCulture),
@@ -250,6 +251,15 @@ public sealed class ModelField(string name)
         };
     }
 
+    public Rule ToResponseRule(DateTimeConfiguration? configuration = null)
+    {
+        if (!HoldsATime)
+            return ToRule();
+        configuration ??= DateTimeConfiguration.Resolve();
+
+        return configuration.IsRfc3339 ? ToRule() : Param.String(false, IsNullable);
+    }
+
     DateOnly ToDate(object value) => value switch
     {
         DateOnly date => date,
@@ -259,14 +269,13 @@ public sealed class ModelField(string name)
         _ => throw new FormatException($"Field [{Name}] holds a date, it cannot hold a [{value.GetType().Name}]"),
     };
 
-    // Dates with a time are stored in UTC: a value without an offset is taken as UTC
-    DateTime ToTime(object value) => value switch
+    DateTime ToTime(object value, TimeZoneInfo zoneOfUnqualifiedTimes) => value switch
     {
-        DateTime { Kind: DateTimeKind.Local } moment => moment.ToUniversalTime(),
-        DateTime moment => DateTime.SpecifyKind(moment, DateTimeKind.Utc),
+        DateTime moment => DateTimeConfiguration.ToUniversalTime(moment, zoneOfUnqualifiedTimes),
         DateTimeOffset moment => moment.UtcDateTime,
-        DateOnly date => date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
-        string text => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal).UtcDateTime,
+        DateOnly date => DateTimeConfiguration.ToUniversalTime(date.ToDateTime(TimeOnly.MinValue), zoneOfUnqualifiedTimes),
+        // AdjustToUniversal gives a time with an offset as UTC, and one without as unspecified
+        string text => ToTime(DateTime.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal), zoneOfUnqualifiedTimes),
         _ => throw new FormatException($"Field [{Name}] holds a date with a time, it cannot hold a [{value.GetType().Name}]"),
     };
 }

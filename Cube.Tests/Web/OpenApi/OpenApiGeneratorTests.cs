@@ -1,7 +1,9 @@
 using System.Text.Json.Nodes;
 using Cube.Cli;
 using Cube.Cli.Commands.Make;
+using Cube.Data;
 using Cube.Data.Models;
+using Cube.Env.Configuration;
 using Cube.Tests.Data.Models;
 using Cube.Web.Http;
 using Cube.Web.Http.Rules;
@@ -117,6 +119,19 @@ public sealed class OpenApiGeneratorTests
         Assert.Equal("array", schemas["Agency"]!["properties"]!["products"]!["type"]!.GetValue<string>());
         Assert.NotNull(product["example"]!["name"]);
         Assert.Equal(product["example"]!.ToJsonString(), Generate([Route.Get("/products/{product}", endpoints.Show)])["components"]!["schemas"]!["Product"]!["example"]!.ToJsonString());
+    }
+
+    [Fact]
+    public void AModelTimeIsADateTimeOnlyWhenTheOutputFormatIsRfc3339()
+    {
+        var routes = new[] { Route.Get("/products/{product}", endpoints.Show) };
+        var custom = new Configuration(new DateTimeConfiguration(outputFormat: "dd/MM/yyyy HH:mm"));
+
+        var rfc3339 = Generate(routes)["components"]!["schemas"]!["Product"]!["properties"]!["created_at"]!;
+        var other = Configuration.WithInstance(custom, () => Generate(routes))["components"]!["schemas"]!["Product"]!["properties"]!["created_at"]!;
+
+        Assert.Contains("date-time", rfc3339.ToJsonString());
+        Assert.DoesNotContain("date-time", other.ToJsonString());
     }
 
     [Fact]
