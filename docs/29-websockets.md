@@ -1,4 +1,4 @@
-[← Queues](./28-queues.md) · [Contents](./README.md) · [Unix socket server →](./30-unix-socket-server.md)
+[← Queues](./28-queues.md) · [Contents](./README.md) · [HTTP client →](./30-http-client.md)
 
 # Websockets
 
@@ -112,4 +112,4 @@ emit cannot know how many clients it reached: `WebsocketRouter.Dispatch(signal)`
 clients of this process a `Deliver()` sent something to. Another relay implements `IWebsocketRelay`:
 `Publish(signal)` and `Subscribe(deliver)`.
 
-[← Queues](./28-queues.md) · [Contents](./README.md) · [Unix socket server →](./30-unix-socket-server.md)
+[← Queues](./28-queues.md) · [Contents](./README.md) · [HTTP client →](./30-http-client.md)

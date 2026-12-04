@@ -1,4 +1,4 @@
-[← Unix socket server](./30-unix-socket-server.md) · [Contents](./README.md) · [Differences from Cube PHP →](./32-differences-from-cube-php.md)
+[← Unix socket server](./31-unix-socket-server.md) · [Contents](./README.md) · [Differences from Cube PHP →](./33-differences-from-cube-php.md)
 
 # Testing
 
@@ -39,6 +39,7 @@ response sets are sent with the next requests, so a test logs in and then calls 
 | `GetJson()`, `PostJson()`, `PutJson()`, `PatchJson()`, `DeleteJson()` | send an object as a JSON body |
 | `Send(Request)` | send any request |
 | `MakeUpload(input, content or size)` | an `Upload` to post, deleted after the test |
+| `MockHttp<TFetcher>(routes)` | answers the calls of an [`HttpFetcher`](./30-http-client.md#testing) with routes, without the network |
 | `AssertModelExists<T>()`, `AssertModelMissing<T>()` | look for a row matching the conditions |
 | `Cookies`, `Database`, `Storage` | what the test's requests use |
 | `Migrations()`, `Router` | override them to test with other migrations or another router |
@@ -49,4 +50,4 @@ response sets are sent with the next requests, so a test logs in and then calls 
 assertion to chain. A wrong status fails with the body, which usually tells why. `Json()` and
 `Json<T>()` read the body for finer checks.
 
-[← Unix socket server](./30-unix-socket-server.md) · [Contents](./README.md) · [Differences from Cube PHP →](./32-differences-from-cube-php.md)
+[← Unix socket server](./31-unix-socket-server.md) · [Contents](./README.md) · [Differences from Cube PHP →](./33-differences-from-cube-php.md)

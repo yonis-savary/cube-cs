@@ -1,4 +1,4 @@
-[← Testing](./31-testing.md) · [Contents](./README.md)
+[← Testing](./32-testing.md) · [Contents](./README.md)
 
 # Differences from Cube PHP
 
@@ -98,6 +98,12 @@ what a Cube PHP developer looks for, and its counterpart
 | overriding the Ratchet `subscribe()`, `unsubscribe()` and `dispatch()` | `OnSubscribe()`, `OnUnsubscribe()` and `Deliver()` per subscriber |
 | `lockParams()`, `redirect()` | dropped: `GetPath()` builds a path, and the websocket origin is the application |
 | a refused origin or an unknown path closes the connection | answers `403` or `404` before the upgrade |
+| `HttpClient`, `fetch()` returning a `Response` | `HttpFetcher`, `Get()` and `Send()` returning an `HttpFetchResult`: `HttpClient` would clash with `System.Net.Http` |
+| `withPublicOnly()`, addresses pinned with `CURLOPT_RESOLVE` | `IsPublicOnly` overridden, addresses checked at each connection the handler opens |
+| redirections followed up to `MAX_REDIRECTIONS`, a `RuntimeException` past it | `HandleRedirection()` decides; past `MaxRedirections` the redirection response is returned |
+| curl errors and a refused address throw | `HttpFetchResult.Failure`: `NonPublicAddress`, `Unreachable`, `Timeout`, `TooLarge`, `InvalidUrl` |
+| `baseURL()`, `baseHeaders()`, the JSON verbs, `fetchAsync()`, `DEBUG_*` flags | not ported yet |
+| `HttpMockServer`, `MockServers` by client class | `HttpMocks`, `MockHttp<TFetcher>(routes)` in `CubeTestCase` |
 | `ModelAPI` | not ported |
 | `$model::factory()`, Faker | `Product.Factory()`, Bogus; a discovered `ModelFactory<TModel>` subclass replaces the generic one |
 | `ModelResource::of()`, static | `Of()` on an injected resource |
@@ -118,4 +124,4 @@ what a Cube PHP developer looks for, and its counterpart
 | an endpoint class extending the schema class | the schema record itself: a record is sealed |
 | server variable enums | strings in the configuration |
 
-[← Testing](./31-testing.md) · [Contents](./README.md)
+[← Testing](./32-testing.md) · [Contents](./README.md)

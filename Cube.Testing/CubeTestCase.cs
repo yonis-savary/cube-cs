@@ -12,6 +12,7 @@ using Cube.Env.Sessions.Stores;
 using Cube.Queues.Drivers;
 using Cube.Web;
 using Cube.Web.Http;
+using Cube.Web.Http.Client;
 using Cube.Web.Routing;
 using Xunit;
 
@@ -103,6 +104,8 @@ public abstract class CubeTestCase : IDisposable
 
     public Upload MakeUpload(string inputName, long size, string? filename = null, string type = "text/plain") =>
         MakeUpload(inputName, new byte[size], filename, type);
+
+    public HttpMocks MockHttp<TFetcher>(params IEnumerable<Route> routes) where TFetcher : HttpFetcher => HttpMocks.Instance.Mock<TFetcher>(routes);
 
     public void AssertModelExists<TModel>(IReadOnlyDictionary<string, object?> conditions) where TModel : Model<TModel>, IModelDescriptor, new() =>
         Assert.True(Model<TModel>.ExistsWhere(conditions, Database), $"No {typeof(TModel).Name} matches {Describe(conditions)}");

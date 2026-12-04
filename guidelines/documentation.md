@@ -61,5 +61,5 @@ it does on the right), no wall of prose between two code blocks.
   updates `docs/` in the same commit, and the feature list of the root `README.md` when it belongs
   there.
 - When you rename a member or change a default, search `docs/` for the old name.
-- A difference with Cube PHP goes in [Differences from Cube PHP](../docs/32-differences-from-cube-php.md).
+- A difference with Cube PHP goes in [Differences from Cube PHP](../docs/33-differences-from-cube-php.md).
 - An outdated page is worse than a missing one: fix it or delete it.

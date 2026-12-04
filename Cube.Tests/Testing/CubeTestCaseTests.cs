@@ -6,7 +6,9 @@ using Cube.Env.Sessions;
 using Cube.Queues.Drivers;
 using Cube.Testing;
 using Cube.Tests.Data.Sql.Migrations;
+using Cube.Tests.Web.Http.Client;
 using Cube.Web.Http;
+using Cube.Web.Http.Client;
 using Cube.Web.Routing;
 
 namespace Cube.Tests.Testing;
@@ -23,6 +25,11 @@ public sealed class CubeTestCaseTests : CubeTestCase
     {
         var router = new Router(new RouterConfiguration(loadControllers: false));
         router.AddRoutes(
+            Route.Get("/remote-title", async () =>
+            {
+                using var fetcher = new FaviconFetcher();
+                return (await fetcher.Get("https://shop.test/title")).Response!.Text;
+            }),
             Route.Get("/hello/{name}", (Request request, string name) => new { greeting = $"Hello {name}", polite = request.Query.ContainsKey("polite") }),
             Route.Post("/suppliers", (Request request) => Response.Created(Supplier.InsertRow(new Dictionary<string, object?> { ["name"] = request.GetParam("name") }))),
             Route.Get("/visits", () =>
@@ -35,6 +42,14 @@ public sealed class CubeTestCaseTests : CubeTestCase
             Route.Get("/broken", object () => throw new InvalidOperationException("broken on purpose")));
 
         return router;
+    }
+
+    [Fact]
+    public async Task AMockedFetcherAnswersInsideTheRoutesCalled()
+    {
+        MockHttp<FaviconFetcher>(Route.Get("/title", () => "Shop"));
+
+        (await Get("/remote-title")).AssertOk().AssertBodyContains("Shop");
     }
 
     [Fact]

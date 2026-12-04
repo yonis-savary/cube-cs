@@ -1,4 +1,4 @@
-[← Websockets](./29-websockets.md) · [Contents](./README.md) · [Testing →](./31-testing.md)
+[← HTTP client](./30-http-client.md) · [Contents](./README.md) · [Testing →](./32-testing.md)
 
 # Unix socket server
 
@@ -29,4 +29,4 @@ stops. `new UnixSocketServer(path, router, events).Build()` gives the `WebApplic
 runs. To serve the whole application on a socket instead, give Kestrel a unix address:
 `ASPNETCORE_URLS=http://unix:/run/shop.sock ./App web:serve`.
 
-[← Websockets](./29-websockets.md) · [Contents](./README.md) · [Testing →](./31-testing.md)
+[← HTTP client](./30-http-client.md) · [Contents](./README.md) · [Testing →](./32-testing.md)

@@ -47,13 +47,13 @@ public sealed class ProductController : Controller
 | Area | Provides |
 |---|---|
 | [Kernel](./docs/03-applications-and-discovery.md) | discovery, [dependency injection](./docs/04-dependency-injection.md), [components and scopes](./docs/05-components.md), [typed configuration](./docs/02-configuration.md), [events](./docs/07-events.md), [logging](./docs/08-logging.md), [commands](./docs/09-commands.md) |
-| [HTTP](./docs/10-routing-and-middlewares.md) | routes and middlewares on Kestrel, [validated requests](./docs/11-requests-and-validation.md), [responses and files](./docs/12-controllers-and-responses.md), [OpenAPI and TypeScript types](./docs/13-api-documentation.md), [a unix socket server](./docs/30-unix-socket-server.md) |
+| [HTTP](./docs/10-routing-and-middlewares.md) | routes and middlewares on Kestrel, [validated requests](./docs/11-requests-and-validation.md), [responses and files](./docs/12-controllers-and-responses.md), [OpenAPI and TypeScript types](./docs/13-api-documentation.md), [an HTTP client restricted to public addresses on demand](./docs/30-http-client.md), [a unix socket server](./docs/31-unix-socket-server.md) |
 | [Data](./docs/14-database-and-queries.md) | SQLite, MySQL and Postgres, sync and async; [migrations](./docs/15-migrations.md), [models generated from the schema](./docs/16-models.md), [factories and resources](./docs/17-factories-and-resources.md), [records and clients from JSON and OpenAPI](./docs/18-data-transfer-objects.md) |
 | [Security](./docs/21-authentication.md) | [sessions](./docs/20-sessions.md), authentication, [remember me](./docs/23-remember-me.md), [single sign-on](./docs/24-single-sign-on.md), [rate limiting](./docs/25-rate-limiting.md), [encryption](./docs/26-encryption.md) |
 | Background work | [storage and cache](./docs/19-storage-and-caching.md), [queues](./docs/28-queues.md), [schedules](./docs/27-schedules.md), [websockets relayed across instances](./docs/29-websockets.md) |
-| [Testing](./docs/31-testing.md) | `Cube.Testing` calls your routes without an HTTP server |
+| [Testing](./docs/32-testing.md) | `Cube.Testing` calls your routes without an HTTP server |
 
-Coming from Cube PHP? [Differences from Cube PHP](./docs/32-differences-from-cube-php.md) maps each
+Coming from Cube PHP? [Differences from Cube PHP](./docs/33-differences-from-cube-php.md) maps each
 of its APIs to its counterpart.
 
 ## Building cube-cs
