@@ -23,12 +23,12 @@ public abstract class Channel
 
     public string GetPath(params object?[] slugValues) => Pattern.BuildPath(slugValues);
 
-    public Task<int> Emit(object? data, params object?[] slugValues) => Emit(data, slugValues, null);
+    public Task Emit(object? data, params object?[] slugValues) => Emit(data, slugValues, null);
 
-    public Task<int> Emit(object? data, object?[] slugValues, WebsocketRouter? router)
+    public Task Emit(object? data, object?[] slugValues, WebsocketRouter? router)
     {
         router ??= WebsocketRouter.Instance;
-        return router.Dispatch(GetType(), GetPath(slugValues), data);
+        return router.Emit(GetType(), GetPath(slugValues), data);
     }
 
     public async Task Receive(ChannelSubscriber from, string message, int? maxMessagesPerMinute)

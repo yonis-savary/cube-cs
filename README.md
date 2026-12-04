@@ -1440,8 +1440,9 @@ application:
 await new OrderChannel().Emit(new { status = "shipped" }, order.Id);   // to every client of /orders/{id}
 ```
 
-`Emit()` answers the number of clients reached. A client sending invalid JSON, a message failing the
-rule, or a message whose `OnMessage()` throws receives `{"error": ...}` and stays connected.
+`Emit()` serializes the data once, as a response would, and hands it to the relay. A client sending
+invalid JSON, a message failing the rule, or a message whose `OnMessage()` throws receives
+`{"error": ...}` and stays connected.
 
 | `WebsocketConfiguration` option | Default | Does |
 |---|---|---|
@@ -1449,10 +1450,25 @@ rule, or a message whose `OnMessage()` throws receives `{"error": ...}` and stay
 | `maxMessagesPerMinute` | `600` | messages one client may send, `null` for no limit |
 | `maxMessageSize` | `65536` | bytes of one message; a larger one closes the connection |
 | `keepAliveInterval` | 30 seconds | ping interval |
+| `relay` | a `LocalWebsocketRelay` | how an emit reaches the processes holding the clients |
 
-A connection to a path no channel answers gets `404`, one from a refused origin `403`. An emit only
-reaches the clients connected to the same process: several instances of the application need a
-relay, not ported yet.
+A connection to a path no channel answers gets `404`, one from a refused origin `403`.
+
+The relay carries each emit to the processes holding the clients. `LocalWebsocketRelay` stays in the
+process: an emit from a queue worker or a command reaches nobody. `RedisWebsocketRelay` publishes on
+Redis, and every web instance delivers to its own clients, so it works behind a load balancer and
+from any process:
+
+```csharp
+new WebsocketConfiguration(relay: new RedisWebsocketRelay("shop"));   // WEBSOCKET_REDIS_HOST, WEBSOCKET_REDIS_PASSWORD
+```
+
+Applications sharing a Redis are kept apart by their identifier. A process subscribes to the relay
+when its first client connects, and tries again on the next client when Redis was unreachable; an
+emit published while it was unreachable is lost, as Redis keeps no pub/sub history. With a relay, an
+emit cannot know how many clients it reached: `WebsocketRouter.Dispatch(signal)` answers how many
+clients of this process received a signal. Another relay implements `IWebsocketRelay`:
+`Publish(signal)` and `Subscribe(deliver)`.
 
 ## What step 8 provides
 
@@ -1763,8 +1779,8 @@ assertion to chain. A wrong status fails with the body, which usually tells why.
 | `schedule()`, `everyMinute()` in `Schedules/` files | a discovered `Schedule` class calling `scheduler.Add()` |
 | a task `[Class::class, 'method']` or an invokable class | a method group, static or instance |
 | times in the application timezone | local time of the server |
-| `websocket:serve`, Ratchet on its own port, `Broadcast` over HTTP | the HTTP process and port, `Emit()` an in-memory call |
-| `BroadcastConfiguration`, `broadcastSecret`, the internal HTTP port | dropped: nothing crosses a process |
+| `websocket:serve`, Ratchet on its own port, `Broadcast` over HTTP | the HTTP process and port, `Emit()` through a relay: in memory, or Redis across instances |
+| `BroadcastConfiguration`, `broadcastSecret`, the internal HTTP port | `WebsocketConfiguration(relay)`: Redis carries the emits, no port to open |
 | `Channel::authorize()` with the PSR request | `Authorize()` with a `Request`, returning a `Task` |
 | `lockParams()`, `redirect()` | dropped: `GetPath()` builds a path, and the websocket origin is the application |
 | a refused origin or an unknown path closes the connection | answers `403` or `404` before the upgrade |

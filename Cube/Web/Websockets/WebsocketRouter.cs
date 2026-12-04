@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
+using System.Text.Json;
 using Cube.Core;
 using Cube.Data;
 using Cube.Env.Logging;
 using Cube.Web.Http;
+using Cube.Web.Websockets.Relays;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
@@ -14,6 +16,8 @@ namespace Cube.Web.Websockets;
 public sealed class WebsocketRouter : Component<WebsocketRouter>
 {
     readonly ConcurrentDictionary<Guid, ChannelSubscriber> subscribers = new();
+    readonly Lock subscribing = new();
+    Task? subscription;
 
     public WebsocketRouter(WebsocketConfiguration? configuration = null, IEnumerable<Channel>? channels = null)
     {
@@ -62,6 +66,7 @@ public sealed class WebsocketRouter : Component<WebsocketRouter>
             return;
         }
 
+        await SubscribeToTheRelay();
         subscribers[subscriber.Id] = subscriber;
         logger.LogInformation("{Channel} new subscriber {Id} ({Path})", channel.GetType().Name, subscriber.Id, request.Path);
         try
@@ -79,16 +84,20 @@ public sealed class WebsocketRouter : Component<WebsocketRouter>
         }
     }
 
-    public async Task<int> Dispatch(Type channelType, string path, object? data, Logger? logger = null)
+    public Task Emit(Type channelType, string path, object? data) =>
+        Configuration.Relay.Publish(new WebsocketSignal(channelType.FullName!, path, JsonSerializer.Serialize(data, Response.JsonOptions)));
+
+    public async Task<int> Dispatch(WebsocketSignal signal, Logger? logger = null)
     {
         logger ??= Logger.Instance;
-        var targets = subscribers.Values.Where(subscriber => subscriber.Channel.GetType() == channelType && subscriber.Path == path).ToArray();
+        var json = Encoding.UTF8.GetBytes(signal.Payload);
+        var targets = subscribers.Values.Where(subscriber => subscriber.Channel.GetType().FullName == signal.Channel && subscriber.Path == signal.Path).ToArray();
 
         var sent = await Task.WhenAll(targets.Select(async subscriber =>
         {
             try
             {
-                await subscriber.Send(data);
+                await subscriber.SendJson(json);
                 return true;
             }
             catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException)
@@ -98,8 +107,20 @@ public sealed class WebsocketRouter : Component<WebsocketRouter>
         }));
 
         var count = sent.Count(success => success);
-        logger.LogInformation("{Channel} dispatched an event to {Count} subscribers ({Path})", channelType.Name, count, path);
+        logger.LogInformation("{Channel} dispatched an event to {Count} subscribers ({Path})", signal.Channel, count, signal.Path);
         return count;
+    }
+
+    // A relay that failed to subscribe, Redis being down, is tried again by the next client
+    Task SubscribeToTheRelay()
+    {
+        lock (subscribing)
+        {
+            if (subscription is null or { IsFaulted: true })
+                subscription = Configuration.Relay.Subscribe(signal => Dispatch(signal));
+
+            return subscription;
+        }
     }
 
     async Task ReceiveUntilClosed(WebSocket socket, ChannelSubscriber subscriber, CancellationToken cancellation, Logger logger)

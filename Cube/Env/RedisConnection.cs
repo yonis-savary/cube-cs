@@ -30,6 +30,8 @@ public sealed class RedisConnection : IDisposable
     // The first call of an async flow must not open the connection synchronously: a blocked thread is what the async API avoids
     public async Task<IDatabase> GetDatabaseAsync() => (await ConnectAsync()).GetDatabase();
 
+    public async Task<ISubscriber> GetSubscriberAsync() => (await ConnectAsync()).GetSubscriber();
+
     public IEnumerable<RedisKey> Keys(string pattern) =>
         Connect().GetServers().SelectMany(server => server.Keys(pattern: pattern));
 

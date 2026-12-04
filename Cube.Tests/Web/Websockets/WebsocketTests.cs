@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Cube.Web;
 using Cube.Web.Websockets;
+using Cube.Web.Websockets.Relays;
 using Microsoft.AspNetCore.Builder;
 
 namespace Cube.Tests.Web.Websockets;
@@ -65,14 +66,25 @@ public sealed class WebsocketTests : IAsyncLifetime
         await WaitForSubscribers(2, "/test-websockets/orders/1");
         await WaitForSubscribers(1, "/test-websockets/orders/2");
 
-        var sent = await WebsocketRouter.Instance.GetChannel<OrderChannel>().Emit(new { status = "shipped" }, 1);
+        await WebsocketRouter.Instance.GetChannel<OrderChannel>().Emit(new { status = "shipped" }, 1);
 
-        Assert.Equal(2, sent);
         Assert.Equal("""{"status":"shipped"}""", await Receive(first));
         Assert.Equal("""{"status":"shipped"}""", await Receive(second));
 
         await new OrderChannel().Emit(new { status = "paid" }, 2);
         Assert.Equal("""{"status":"paid"}""", await Receive(other));
+    }
+
+    [Fact]
+    public async Task ADispatchAnswersTheClientsOfThisProcessItReached()
+    {
+        using var client = await Connect("/test-websockets/orders/6?token=staff");
+        await WaitForSubscribers(1, "/test-websockets/orders/6");
+
+        var reached = await WebsocketRouter.Instance.Dispatch(new WebsocketSignal(typeof(OrderChannel).FullName!, "/test-websockets/orders/6", """{"status":"late"}"""));
+
+        Assert.Equal(1, reached);
+        Assert.Equal("""{"status":"late"}""", await Receive(client));
     }
 
     [Fact]

@@ -23,13 +23,15 @@ public sealed class ChannelSubscriber(Channel channel, string path, IReadOnlyDic
     public bool IsOpen => socket.State == WebSocketState.Open;
 
     // A WebSocket accepts one send at a time: concurrent emits to the same subscriber wait for each other
-    public async Task Send(object? data, CancellationToken cancellation = default)
+    public Task Send(object? data, CancellationToken cancellation = default) =>
+        SendJson(JsonSerializer.SerializeToUtf8Bytes(data, Response.JsonOptions), cancellation);
+
+    public async Task SendJson(byte[] json, CancellationToken cancellation = default)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(data, Response.JsonOptions);
         await sending.WaitAsync(cancellation);
         try
         {
-            await socket.SendAsync(bytes, WebSocketMessageType.Text, true, cancellation);
+            await socket.SendAsync(json, WebSocketMessageType.Text, true, cancellation);
         }
         finally
         {
