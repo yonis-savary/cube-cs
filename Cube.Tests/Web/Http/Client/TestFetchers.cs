@@ -39,3 +39,13 @@ public sealed class UnixSocketFetcher(string path) : HttpFetcher
 {
     public override string? UnixSocketPath => path;
 }
+
+public sealed class ApiKeyFetcher : HttpFetcher
+{
+    public override IReadOnlyList<string> CredentialHeaders => ["X-Api-Key"];
+}
+
+public sealed class DowngradingFetcher : HttpFetcher
+{
+    public override bool FollowsHttpsToHttp => true;
+}

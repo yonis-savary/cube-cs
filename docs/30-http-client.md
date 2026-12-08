@@ -46,6 +46,8 @@ public sealed class FaviconFetcher : HttpFetcher
 | `Timeout` | 30 seconds | for the whole call, redirections included |
 | `MaxBodyBytes` | 16 MiB | bytes received for one response; more is a `TooLarge` failure |
 | `MaxRedirections` | `10` | redirections the default `HandleRedirection()` follows |
+| `CredentialHeaders` | `Authorization`, `Cookie`, `Proxy-Authorization` | headers not sent on a redirection to another origin |
+| `FollowsHttpsToHttp` | `false` | whether the default `HandleRedirection()` follows a redirection from `https` down to `http` |
 | `UserAgent` | `Mozilla/5.0 (compatible; cube-cs)` | sent unless the request has its own `User-Agent` |
 | `UnixSocketPath` | `null` | sends every request to the server listening on this socket, see below |
 
@@ -80,20 +82,30 @@ var result = await new RendererFetcher().Send(new HttpFetchRequest("POST", new U
 ## Choosing which redirection to follow
 
 `HttpFetcher` follows `301`, `302`, `303`, `307` and `308` itself. A `303`, or a `POST` answered by
-`301` or `302`, goes on with a `GET`. `Authorization`, `Cookie` and `Proxy-Authorization` are not sent
-to another origin. Before each redirection it asks `HandleRedirection()`. `true` follows it, `false`
-returns the redirection response as is, and an exception reaches the caller. Override it to choose:
+`301` or `302`, goes on with a `GET`. The `CredentialHeaders` are not sent to another origin: add the
+headers your API keys travel in.
+
+```csharp
+public sealed class ShippingApiFetcher : HttpFetcher
+{
+    public override IReadOnlyList<string> CredentialHeaders => [.. base.CredentialHeaders, "X-Api-Key"];
+}
+```
+
+Before each redirection it asks `HandleRedirection()`. `true` follows it, `false` returns the
+redirection response as is, and an exception reaches the caller. Override it to choose:
 
 ```csharp
 public sealed class PartnerFetcher : HttpFetcher
 {
     protected override bool HandleRedirection(HttpFetchRequest request, HttpFetchResponse response, Uri nextUrl, int followed) =>
-        nextUrl.Scheme == "https" && base.HandleRedirection(request, response, nextUrl, followed);   // never down to http
+        nextUrl.Host == request.Url.Host && base.HandleRedirection(request, response, nextUrl, followed);   // stay on the same host
 }
 ```
 
 `nextUrl` is already resolved against the current URL. The default follows `http` and `https` URLs
-while `followed` is under `MaxRedirections`. Whatever it answers, a public-only fetcher still checks
+while `followed` is under `MaxRedirections`, and refuses to go from `https` down to `http` unless
+`FollowsHttpsToHttp` is `true`. Whatever it answers, a public-only fetcher still checks
 the address the redirection leads to.
 
 ## Resolving a link

@@ -6,7 +6,6 @@ namespace Cube.Web.Http.Client;
 public class HttpFetcher : IDisposable
 {
     static readonly int[] RedirectionStatuses = [301, 302, 303, 307, 308];
-    static readonly string[] CredentialHeaders = ["Authorization", "Cookie", "Proxy-Authorization"];
 
     readonly Lazy<HttpClient> client;
 
@@ -19,6 +18,10 @@ public class HttpFetcher : IDisposable
     public virtual long MaxBodyBytes => 16 * 1024 * 1024;
 
     public virtual int MaxRedirections => 10;
+
+    public virtual IReadOnlyList<string> CredentialHeaders => ["Authorization", "Cookie", "Proxy-Authorization"];
+
+    public virtual bool FollowsHttpsToHttp => false;
 
     public virtual string UserAgent => "Mozilla/5.0 (compatible; cube-cs)";
 
@@ -72,7 +75,7 @@ public class HttpFetcher : IDisposable
     static bool IsHeaderSafe(string text) => text.IndexOfAny(['\r', '\n', '\0']) < 0;
 
     protected virtual bool HandleRedirection(HttpFetchRequest request, HttpFetchResponse response, Uri nextUrl, int followed) =>
-        IsHttp(nextUrl) && followed < MaxRedirections;
+        IsHttp(nextUrl) && followed < MaxRedirections && (FollowsHttpsToHttp || !IsDowngrade(request.Url, nextUrl));
 
     async Task<HttpFetchResponse> Follow(HttpFetchRequest request, CancellationToken cancellation)
     {
@@ -87,7 +90,7 @@ public class HttpFetcher : IDisposable
     }
 
     // As browsers do: 303 and a POST answered by 301 or 302 go on with a GET, and credentials stay with their origin
-    static HttpFetchRequest? Redirection(HttpFetchRequest request, HttpFetchResponse response)
+    HttpFetchRequest? Redirection(HttpFetchRequest request, HttpFetchResponse response)
     {
         if (!RedirectionStatuses.Contains(response.Status) || response.GetHeader("Location") is not { } location)
             return null;
@@ -203,6 +206,8 @@ public class HttpFetcher : IDisposable
     }
 
     static bool IsHttp(Uri url) => url.IsAbsoluteUri && url.Scheme is "http" or "https";
+
+    static bool IsDowngrade(Uri from, Uri to) => from.Scheme == "https" && to.Scheme == "http";
 
     public void Dispose()
     {

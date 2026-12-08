@@ -139,6 +139,35 @@ public sealed class HttpFetcherTests : IAsyncLifetime
         Assert.Equal("GET ", otherOrigin.Response!.Text);
     }
 
+    [Fact]
+    public async Task CredentialHeadersOfASubclassStayWithTheirOrigin()
+    {
+        using var scope = Scope.Begin();
+        Scope.Current.Provide(new HttpMocks()).Mock<ApiKeyFetcher>(
+            Route.Get("/same", () => Response.Found("https://api.test/key")),
+            Route.Get("/other", () => Response.Found("https://other.test/key")),
+            Route.Get("/key", (Request request) => Response.Text($"{request.GetHeader("X-Api-Key")}|{request.GetHeader("Authorization")}")));
+        using var fetcher = new ApiKeyFetcher();
+        var headers = new Dictionary<string, string> { ["X-Api-Key"] = "secret", ["Authorization"] = "Bearer secret" };
+
+        Assert.Equal("secret|Bearer secret", (await fetcher.Get("https://api.test/same", headers, Cancellation)).Response!.Text);
+        Assert.Equal("|Bearer secret", (await fetcher.Get("https://api.test/other", headers, Cancellation)).Response!.Text);
+    }
+
+    [Fact]
+    public async Task ARedirectionFromHttpsDownToHttpIsNotFollowedUnlessAllowed()
+    {
+        using var scope = Scope.Begin();
+        var mocks = Scope.Current.Provide(new HttpMocks());
+        Route[] routes = [Route.Get("/down", () => Response.Found("http://shop.test/")), Route.Get("/", () => Response.Text("plain"))];
+        mocks.Mock<FaviconFetcher>(routes).Mock<DowngradingFetcher>(routes);
+        using var fetcher = new FaviconFetcher();
+        using var downgrading = new DowngradingFetcher();
+
+        Assert.Equal(302, (await fetcher.Get("https://shop.test/down", cancellation: Cancellation)).Response!.Status);
+        Assert.Equal("plain", (await downgrading.Get("https://shop.test/down", cancellation: Cancellation)).Response!.Text);
+    }
+
     [Theory]
     [InlineData("/slow", HttpFetchFailure.Timeout)]
     [InlineData("/declared-large", HttpFetchFailure.TooLarge)]
