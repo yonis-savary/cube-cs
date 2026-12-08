@@ -1,6 +1,7 @@
 using Cube.Core;
 using Cube.Data.Sql;
 using Cube.Env.Caches;
+using Cube.Env.Caches.Drivers;
 using Cube.Env.Sessions;
 using Cube.Env.Sessions.Stores;
 using Cube.Events;
@@ -8,17 +9,39 @@ using Cube.Security;
 using Cube.Security.Events;
 using Cube.Security.Providers;
 using Cube.Tests.Data;
-using Cube.Tests.Env.Caches;
 using Cube.Web.Http;
 
 namespace Cube.Tests.Security;
+
+public sealed class InterleavingCacheDriver(ICacheDriver inner) : ICacheDriver
+{
+    public Action? BeforeNextSet { get; set; }
+
+    public string? Get(string key) => inner.Get(key);
+
+    public void Set(string key, string payload, TimeSpan timeToLive)
+    {
+        var interleaved = BeforeNextSet;
+        BeforeNextSet = null;
+        interleaved?.Invoke();
+        inner.Set(key, payload, timeToLive);
+    }
+
+    public void Delete(string key) => inner.Delete(key);
+
+    public long Increment(string key, long by, TimeSpan timeToLive) => inner.Increment(key, by, timeToLive);
+
+    public IReadOnlyList<string> Clear(string keyPrefix) => inner.Clear(keyPrefix);
+}
 
 public sealed class RememberMeTests(TestDatabases databases) : IClassFixture<TestDatabases>
 {
     const string CookieName = "remember-me-token";
 
-    readonly Cache cache = TestCaches.Memory();
+    readonly InterleavingCacheDriver cacheDriver = new(new MemoryCacheDriver());
     readonly EventDispatcher events = new();
+
+    Cache Cache => new(cacheDriver);
 
     Database Seed()
     {
@@ -32,7 +55,7 @@ public sealed class RememberMeTests(TestDatabases databases) : IClassFixture<Tes
         new(new AuthenticationConfiguration(new ModelAuthentication(typeof(Customer))), new Session(new SessionConfiguration(store: new MemorySessionStore())), events);
 
     RememberMe RememberMeOf(Authentication authentication, bool refresh = true) =>
-        new(new RememberMeConfiguration(refreshTokenOnRemember: refresh), cache, authentication, events);
+        new(new RememberMeConfiguration(refreshTokenOnRemember: refresh), Cache, authentication, events);
 
     string RegisterAda(Database database)
     {
@@ -111,6 +134,18 @@ public sealed class RememberMeTests(TestDatabases databases) : IClassFixture<Tes
         Assert.False((await Visit(database, first)).Authentication.IsLogged());
         Assert.False((await Visit(database, second)).Authentication.IsLogged());
         Assert.True((await Visit(database, RegisterAda(database))).Authentication.IsLogged());
+    }
+
+    [Fact]
+    public async Task IssuingATokenCannotUndoAConcurrentForget()
+    {
+        var database = Seed();
+        var stolen = RegisterAda(database);
+        cacheDriver.BeforeNextSet = () => RememberMeOf(NewAuthentication()).ForgetUser(1L);
+
+        RegisterAda(database);
+
+        Assert.False((await Visit(database, stolen, refresh: false)).Authentication.IsLogged());
     }
 
     [Fact]

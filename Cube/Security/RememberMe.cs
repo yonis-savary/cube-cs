@@ -25,7 +25,7 @@ public sealed partial class RememberMe(
 
     Cache Tokens => (cache ?? Cache.Instance).Child("remember-me-tokens");
 
-    Cache UserGenerations => (cache ?? Cache.Instance).Child("remember-me-users");
+    Cache ForgottenUsers => (cache ?? Cache.Instance).Child("remember-me-forgotten-users");
 
     public async Task<Response> Handle(Request request, Func<Request, Task<Response>> next)
     {
@@ -72,7 +72,7 @@ public sealed partial class RememberMe(
 
     public Task<Response> ForgetAsync(Request request, Response response) => ForgetCore(true, request, response).AsTask();
 
-    // Every token carries the generation of its user when issued: a new one invalidates them all, with no token list to keep in sync
+    // A token answers only if issued after the last forget of its user: issuing writes nothing a concurrent forget could be undone by
     public void ForgetUser(object user) => SyncPath.Wait(ForgetUserCore(false, user));
 
     public Task ForgetUserAsync(object user) => ForgetUserCore(true, user).AsTask();
@@ -101,27 +101,25 @@ public sealed partial class RememberMe(
     async ValueTask ForgetUserCore(bool async, object user)
     {
         var userId = user is Model model ? model.GetId()! : user;
-        await Set(async, UserGenerations, KeyOfUser(userId), NewGeneration());
+        await Set(async, ForgottenUsers, KeyOfUser(userId), DateTime.UtcNow.Ticks);
     }
 
     async ValueTask<string> Issue(bool async, object userId)
     {
         var token = RandomNumberGenerator.GetHexString(64, lowercase: true);
-        var generation = await Get<string>(async, UserGenerations, KeyOfUser(userId)) ?? NewGeneration();
-
-        await Set(async, UserGenerations, KeyOfUser(userId), generation);
-        await Set(async, Tokens, KeyOfToken(token), new Dictionary<string, object> { ["user"] = userId, ["generation"] = generation });
+        await Set(async, Tokens, KeyOfToken(token), new Dictionary<string, object> { ["user"] = userId, ["issuedAt"] = DateTime.UtcNow.Ticks });
         return token;
     }
 
     async ValueTask<object?> RememberedUserOf(bool async, string token)
     {
         var stored = async ? await Tokens.GetAsync(KeyOfToken(token)) : Tokens.Get(KeyOfToken(token));
-        if (stored is not IReadOnlyDictionary<string, object?> entry || entry.GetValueOrDefault("user") is not { } userId)
+        if (stored is not IReadOnlyDictionary<string, object?> entry || entry.GetValueOrDefault("user") is not { } userId || entry.GetValueOrDefault("issuedAt") is not long issuedAt)
             return null;
 
-        var isCurrentGeneration = await Get<string>(async, UserGenerations, KeyOfUser(userId)) is { } generation && generation == entry.GetValueOrDefault("generation") as string;
-        return isCurrentGeneration ? userId : null;
+        // A forget lives as long as a token: once it expires, so has every token issued before it
+        var forgottenAt = await Get<long?>(async, ForgottenUsers, KeyOfUser(userId));
+        return forgottenAt is null || issuedAt > forgottenAt ? userId : null;
     }
 
     async ValueTask<T?> Get<T>(bool async, Cache cache, string key) => async ? await cache.GetAsync<T>(key) : cache.Get<T>(key);
@@ -156,8 +154,6 @@ public sealed partial class RememberMe(
         HttpOnly = Configuration.CookieHttpOnly,
         SameSite = Configuration.CookieSameSite,
     };
-
-    static string NewGeneration() => RandomNumberGenerator.GetHexString(32, lowercase: true);
 
     static string KeyOfUser(object userId) => Convert.ToString(userId, CultureInfo.InvariantCulture)!;
 
