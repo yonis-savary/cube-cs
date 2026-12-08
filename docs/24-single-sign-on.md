@@ -28,4 +28,15 @@ code is missing or when the provider refuses it, and throws when the provider an
 else. A provider without discovery extends `AuthorizationCodeProvider` with its endpoints and
 `IdentityOf()`. An unknown provider name answers `404`.
 
+## Linking an identity to an account by email
+
+Finding the account by `Email`, as above, hands that account to whoever the provider vouches for.
+`EmailVerified: true` only means the provider checked the address, so it is safe with a provider
+authoritative for the domain of that address only: Google for `@gmail.com` addresses or for a
+Google Workspace domain you own, your company's identity provider for your company's domain. A
+multi-tenant or generic provider, where any tenant can assert any address, can log someone into an
+account whose address they do not control. With such a provider, link accounts by
+`(identity.Provider, identity.Id)` instead, stored when the user first connects the provider while
+logged in, or restrict the email domains you accept from it.
+
 [← Remember me](./23-remember-me.md) · [Contents](./README.md) · [Rate limiting →](./25-rate-limiting.md)
