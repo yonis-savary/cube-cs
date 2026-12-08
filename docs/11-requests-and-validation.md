@@ -35,6 +35,8 @@ object per nested object, and the failing items of a list under their index
 | `GetParam(name, default)` / `GetParams(keys)` | values of `All()` |
 | `All()`, `Query`, `Post` | the query string merged with the body (the query string wins), or one bag |
 | `Body`, `GetJson()`, `IsJson` | the raw body, the body decoded as JSON |
+| `RawBody`, `Uploads` | the body bytes, the uploaded files |
+| `LoadBodyAsync()`, `IsBodyLoaded` | reads the body of an HTTP request, see [Request body](#request-body) |
 | `GetHeader(name)`, `Headers`, `Cookies`, `Ip`, `Method`, `Path` | the request line and its context |
 | `Validate()`, `ValidateAsync()`, `IsValid()`, `Validated()`, `Validated<T>(key)`, `Only(keys)` | the validation, memoized |
 

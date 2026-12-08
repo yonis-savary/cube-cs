@@ -62,6 +62,13 @@ An instance has `Save()`, `Destroy()`, `Reload()`, `Patch(data)`, `Merge(data or
 fields only), `Replicate()` (without its primary key), `ToDictionary()`, and `Data`, `Original`
 and `IsPersisted`.
 
+`FromDictionary()`, `InsertRow()`, `UpdateRow()`, `Patch()` and `Merge(data)` write every field
+they are given, primary key included, without validation. Never hand them `request.All()`: a
+client would set `is_admin` or another row's `id`. Give them validated values, with
+`request.Only([...])` or `FromRequest()`. `ToDictionary()` answers every field, so a model returned
+as is from a route exposes all its columns: answer a [resource](./17-factories-and-resources.md) for
+anything holding a secret.
+
 ## Relations
 
 ```csharp

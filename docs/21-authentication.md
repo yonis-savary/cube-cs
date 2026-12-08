@@ -80,6 +80,8 @@ lock them out.
 `none`, or when its `Origin` is listed in `CrossOriginProtectionConfiguration(trustedOrigins)`.
 Without `Sec-Fetch-Site`, it compares `Origin` with `Host`, and lets through the clients that send
 no `Origin` at all. Together with the `SameSite=Lax` session cookie, it replaces CSRF tokens.
+As a common middleware, it covers the `Handle()` of a `WebApi` only when that API answers `true` to
+`UseCommonMiddlewares()`, see [Claiming a request](./12-controllers-and-responses.md#claiming-a-request).
 
 A permission middleware answers the permissions of the current user, and the response for those
 missing:
