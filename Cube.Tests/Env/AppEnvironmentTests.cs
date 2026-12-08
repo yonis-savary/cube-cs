@@ -77,6 +77,15 @@ public sealed class AppEnvironmentTests : IDisposable
     }
 
     [Fact]
+    public void AnInvalidLineIsNotCopiedIntoTheMessage()
+    {
+        var exception = Assert.Throws<FormatException>(() => FromLines("JWT_KEY=\"-----BEGIN PRIVATE KEY-----", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"));
+
+        Assert.Contains("line 2", exception.Message);
+        Assert.DoesNotContain("MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", exception.Message);
+    }
+
+    [Fact]
     public void SetOverridesAValue()
     {
         var environment = new AppEnvironment();

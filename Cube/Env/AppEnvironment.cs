@@ -42,7 +42,7 @@ public sealed class AppEnvironment : Component<AppEnvironment>, IHasDefaultInsta
 
             var separator = line.IndexOf('=');
             if (separator <= 0)
-                throw new FormatException($"Cannot read [{path}] line {number}: expected KEY=value, got [{line}]");
+                throw new FormatException($"Cannot read [{path}] line {number}: expected KEY=value (the line is left out of this message, as it may hold a secret)");
 
             values[line[..separator].Trim()] = ToValue(line[(separator + 1)..].Trim());
         }
