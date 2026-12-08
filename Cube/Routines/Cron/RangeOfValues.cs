@@ -18,7 +18,8 @@ public sealed partial class RangeOfValues : ICronValue
 
     public int Max { get; }
 
-    public IReadOnlyList<int> HeldValues => [.. Enumerable.Range(Min, Max - Min + 1)];
+    // Its bounds are enough to check it fits a field: listing a range such as 0-2000000000 would exhaust memory
+    public IReadOnlyList<int> HeldValues => [Min, Max];
 
     public static bool Accepts(string value) => Pattern().IsMatch(value);
 

@@ -34,6 +34,8 @@ public class CronExpressionTests
     [InlineData("* * 0 * *", "day of the month field")]
     [InlineData("* * * 13 *", "month field")]
     [InlineData("* * * * 8", "day of the week field")]
+    [InlineData("0-2000000000 * * * *", "minute field")]
+    [InlineData("* 0-2147483647 * * *", "hour field")]
     [InlineData("5-1 * * * *", "maximum greater")]
     [InlineData("*/0 * * * *", "greater than zero")]
     [InlineData("MON * * * *", "is not a cron field value")]
