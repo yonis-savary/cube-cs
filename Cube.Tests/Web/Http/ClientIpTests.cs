@@ -1,4 +1,5 @@
 using System.Net;
+using Cube.Env.Configuration;
 using Cube.Web.Http;
 using Cube.Web.Routing;
 using Microsoft.AspNetCore.Http;
@@ -23,6 +24,17 @@ public class ClientIpTests
         var request = new Request("GET", "/", headers: forwardedFor is null ? null : new Dictionary<string, string> { ["X-Forwarded-For"] = forwardedFor }, ip: ip);
 
         Assert.Equal(client, request.GetClientIp(BehindProxies));
+    }
+
+    [Theory]
+    [InlineData("10.0.0.2", true)]
+    [InlineData("203.0.113.7", false)]
+    [InlineData(null, false)]
+    public void TheForwardedProtocolIsReadOnlyFromTrustedProxies(string? ip, bool secure)
+    {
+        var request = new Request("GET", "/", headers: new Dictionary<string, string> { ["X-Forwarded-Proto"] = "https" }, ip: ip);
+
+        Assert.Equal(secure, Configuration.WithInstance(new Configuration(BehindProxies), () => request.IsSecure));
     }
 
     [Fact]

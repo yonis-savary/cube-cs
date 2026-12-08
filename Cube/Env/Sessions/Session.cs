@@ -120,7 +120,7 @@ public sealed class Session(SessionConfiguration? configuration = null, string? 
             HttpOnly = true,
             Path = "/",
             SameSite = Configuration.SameSite,
-            Secure = Configuration.SecureCookie ?? isSecureRequest,
+            Secure = Configuration.SecureCookie ?? (isSecureRequest || EnvironmentHelpers.IsProduction()),
         });
     }
 

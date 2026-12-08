@@ -111,7 +111,7 @@ they refuse never sees a `422`.
 
 `request.GetClientIp()` answers the address of the client: `Ip`, or what the trusted proxies of the
 `RouterConfiguration` wrote in `X-Forwarded-For`, read from the right while the previous hop is
-trusted.
+trusted. `request.IsSecure` reads `X-Forwarded-Proto` from a trusted proxy only.
 
 ```csharp
 new RouterConfiguration(trustedProxies: ["10.0.0.0/8", "fd00::/8", "192.168.1.10"])

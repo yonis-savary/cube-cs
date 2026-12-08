@@ -79,7 +79,10 @@ public class Request
 
     public string Scheme { get; private set; }
 
-    public bool IsSecure => Scheme == "https" || string.Equals(GetHeader("X-Forwarded-Proto"), "https", StringComparison.OrdinalIgnoreCase);
+    public bool IsSecure => Scheme == "https"
+        || (Ip is { } address
+            && RouterConfiguration.Resolve().IsTrustedProxy(address)
+            && string.Equals(GetHeader("X-Forwarded-Proto"), "https", StringComparison.OrdinalIgnoreCase));
 
     public Route? Route { get; internal set; }
 

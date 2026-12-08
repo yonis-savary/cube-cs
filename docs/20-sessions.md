@@ -27,7 +27,11 @@ cookie cannot fixate a session.
 | `store` | `MemorySessionStore.Instance` | where sessions live: in the process, `new DatabaseSessionStore()` or `new RedisSessionStore()` |
 | `cookieName` | `"cube_session"` | the cookie holding the id, `HttpOnly`, on path `/` |
 | `sameSite` | `SameSiteMode.Lax` | its `SameSite` attribute |
-| `secureCookie` | `null` | `Secure` attribute; `null` sets it on HTTPS requests, `X-Forwarded-Proto` included |
+| `secureCookie` | `null` | `Secure` attribute; `null` sets it when `IsProduction()` and on HTTPS requests |
+
+A request is HTTPS when its scheme is, or when a trusted proxy of the `RouterConfiguration` sent
+`X-Forwarded-Proto: https`: the header is ignored from any other address, as a client could send it.
+Behind a proxy that terminates TLS, list it in `trustedProxies` or set `secureCookie: true`.
 
 Both stores take a `lifetime` (24 minutes, PHP's default), counted from the last request that
 used the session. The memory store loses its sessions when the process stops, and is not shared

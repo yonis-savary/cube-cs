@@ -1,6 +1,8 @@
+using Cube.Env;
 using Cube.Env.Sessions;
 using Cube.Env.Sessions.Stores;
 using Cube.Web.Http;
+using Cube.Web.Routing;
 using Microsoft.AspNetCore.Http;
 
 namespace Cube.Tests.Env.Sessions;
@@ -151,11 +153,28 @@ public class SessionTests
     }
 
     [Fact]
-    public void AForwardedHttpsRequestIsSecure()
+    public void AnHttpsRequestForwardedByATrustedProxyIsSecure()
     {
-        var request = new Request("GET", "/", headers: new Dictionary<string, string> { ["X-Forwarded-Proto"] = "https" });
+        var request = new Request("GET", "/", headers: new Dictionary<string, string> { ["X-Forwarded-Proto"] = "https" }, ip: "10.0.0.2");
+        var behindProxy = new Cube.Env.Configuration.Configuration(new RouterConfiguration(trustedProxies: ["10.0.0.0/8"]));
 
-        Assert.True(request.IsSecure);
+        Assert.True(Cube.Env.Configuration.Configuration.WithInstance(behindProxy, () => request.IsSecure));
+        Assert.False(request.IsSecure);
+    }
+
+    [Theory]
+    [InlineData("production", true)]
+    [InlineData("staging", false)]
+    public void TheCookieIsSecureInProductionUnlessConfigured(string environmentName, bool secure)
+    {
+        var environment = new AppEnvironment();
+        environment.Set("env", environmentName);
+        var session = Session.FromRequest(RequestWithCookie(null), Configuration());
+        session.Set("step", 1);
+
+        var cookie = AppEnvironment.WithInstance(environment, () => Assert.Single(session.SaveInto(Response.Ok()).Cookies));
+
+        Assert.Equal(secure, cookie.Options.Secure);
     }
 
     [Fact]
