@@ -115,6 +115,9 @@ var product = Product.FromRequest(request, relations: ["agency"], forbidden: ["a
 
 `ToObjectParam(relations: [...])` follows the same rule, and an unknown relation name throws.
 
+Each field is checked by the rule of its type: a `Decimal` field takes a number or a numeric
+string (`12.5`, `"12.50"`), and `"abc"` is a validation error, not an exception.
+
 A model returned by a callback, alone or in a list, is written as JSON by `ToDictionary()`:
 
 | Field type | C# value | JSON output |
