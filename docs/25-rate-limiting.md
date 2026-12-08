@@ -16,6 +16,23 @@ public sealed class LoginRateLimiter : RequestRateLimiter
 Route.Post("/login", Login, [typeof(Throttle<LoginRateLimiter>)]);
 ```
 
+## Which requests share a counter
+
+`RequestRateLimiter` counts per client address, as `Request.GetClientIp()` reads it behind your
+trusted proxies:
+
+| Client | Counted by |
+|---|---|
+| IPv4, `203.0.113.7` | the address |
+| IPv6, `2001:db8:1:2::7` | its `/64` prefix, `2001:db8:1:2::/64`: a provider gives a whole `/64` to one client, who can rotate addresses inside it |
+| no address | one counter shared by every such request |
+
+Under the [Unix socket server](./31-unix-socket-server.md), and any Kestrel listening on a unix
+socket, no request has a client address: they all share that one counter, so a limit there throttles
+every caller at once. Override `KeyOf(request)` to count per user or per header instead.
+
+## Responses and direct use
+
 A refused request gets `429` with `Retry-After`. Every response carries the `RateLimit-Policy` and
 `RateLimit` headers. Outside HTTP, use the limiter directly:
 

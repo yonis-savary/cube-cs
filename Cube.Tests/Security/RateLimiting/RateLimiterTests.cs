@@ -125,6 +125,29 @@ public sealed class RateLimiterTests
     }
 
     [Fact]
+    public void AnIpv6ClientIsCountedByItsSlash64()
+    {
+        var limiter = new LoginRateLimiter { CurrentTime = WindowStart + 20 };
+        foreach (var ip in new[] { "2001:db8:1:2::1", "2001:db8:1:2::2", "2001:db8:1:2:ffff:ffff:ffff:ffff" })
+            Assert.True(limiter.AttemptRequest(new Request("GET", "/", ip: ip)).Allowed);
+
+        Assert.False(limiter.AttemptRequest(new Request("GET", "/", ip: "2001:db8:1:2::3")).Allowed);
+        Assert.True(limiter.AttemptRequest(new Request("GET", "/", ip: "2001:db8:1:3::1")).Allowed);
+        Assert.NotEqual(TimeSpan.Zero, limiter.AvailableIn("2001:db8:1:2::/64"));
+    }
+
+    [Fact]
+    public void AnIpv4ClientIsCountedByItsAddress()
+    {
+        var limiter = new LoginRateLimiter { CurrentTime = WindowStart + 20 };
+        for (var attempt = 0; attempt < 3; attempt++)
+            limiter.AttemptRequest(new Request("GET", "/", ip: "203.0.113.7"));
+
+        Assert.False(limiter.AttemptRequest(new Request("GET", "/", ip: "203.0.113.7")).Allowed);
+        Assert.True(limiter.AttemptRequest(new Request("GET", "/", ip: "203.0.113.8")).Allowed);
+    }
+
+    [Fact]
     public void ClearForgetsTheAttempts()
     {
         var limiter = new LoginRateLimiter { CurrentTime = WindowStart + 20 };
