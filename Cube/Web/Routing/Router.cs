@@ -153,10 +153,19 @@ public sealed class Router : Component<Router>
                 return await WithCommonMiddlewares(claimed => route.Invoke(claimed, injector), request);
             }
 
-            if (await api.Handle(request) is not { } response)
-                return null;
+            if (!api.UseCommonMiddlewares())
+                return await api.Handle(request);
 
-            return await WithCommonMiddlewares(_ => Task.FromResult(response), request);
+            var declined = false;
+            var response = await WithCommonMiddlewares(async passed =>
+            {
+                if (await api.Handle(passed) is { } handled)
+                    return handled;
+
+                declined = true;
+                return new Response(StatusCode.NotFound);
+            }, request);
+            return declined ? null : response;
         }
         catch (ResponseException exception)
         {

@@ -28,10 +28,34 @@ Every response carries `X-Content-Type-Options: nosniff` and the `securityHeader
 ## Claiming a request
 
 A `WebApi` listed in `RouterConfiguration.Apis` is asked before the routes: `Handle(request)`
-answers a `Response`, `ClaimRoute(request)` picks a `Route`, and both run behind the common
-middlewares. `Controller` is a `WebApi` that must declare routes. `Handle` receives the request
-before its body is read: `await request.LoadBodyAsync()` before reading `Body`, `Post` or
-`Uploads` there.
+answers a `Response`, or `null` to let the request go on, and `ClaimRoute(request)` picks a
+`Route`, which runs behind the common middlewares. `Controller` is a `WebApi` that must declare
+routes. `Handle` receives the request before its body is read: `await request.LoadBodyAsync()`
+before reading `Body`, `Post` or `Uploads` there.
+
+`Handle` runs without the common middlewares, unless `UseCommonMiddlewares()` answers `true`: they
+then run before it and can refuse the request, so an API with side effects, such as a webhook
+receiver, does nothing for a request your authentication middleware refuses:
+
+```csharp
+public sealed class PaymentWebhookApi : WebApi
+{
+    public override bool UseCommonMiddlewares() => true;
+
+    public override async Task<Response?> Handle(Request request)
+    {
+        if (request.Path != "/webhooks/payment")
+            return null;
+
+        await request.LoadBodyAsync();
+        PaymentEvents.Record(request.Body);
+        return Response.NoContent();
+    }
+}
+```
+
+With `true`, the common middlewares run for every request the API is asked about, including those
+it answers `null` to: a middleware that refuses them refuses them before the routes see them.
 
 ## Files
 

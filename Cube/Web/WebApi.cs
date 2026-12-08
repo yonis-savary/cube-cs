@@ -10,4 +10,6 @@ public abstract class WebApi
     public virtual Route? ClaimRoute(Request request) => null;
 
     public virtual Task<Response?> Handle(Request request) => Task.FromResult<Response?>(null);
+
+    public virtual bool UseCommonMiddlewares() => false;
 }

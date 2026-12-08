@@ -57,6 +57,22 @@ public sealed class MaintenanceApi : WebApi
         Task.FromResult(request.Path == "/maintenance" ? Response.ServiceUnavailable("Down for maintenance") : null);
 }
 
+public sealed class GuardedWebhookApi : WebApi
+{
+    public int Received { get; private set; }
+
+    public override bool UseCommonMiddlewares() => true;
+
+    public override Task<Response?> Handle(Request request)
+    {
+        if (request.Path != "/webhook")
+            return Task.FromResult<Response?>(null);
+
+        Received++;
+        return Task.FromResult<Response?>(Response.Text("received"));
+    }
+}
+
 public sealed class ChoosingApi : WebApi
 {
     public override Route? ClaimRoute(Request request) =>
@@ -341,7 +357,25 @@ public class RouterTests
 
         Assert.Equal((503, "Down for maintenance"), (claimed.Status, claimed.Body));
         Assert.Equal("42", chosen.Body);
-        Assert.Equal(["CommonMiddleware", "CommonMiddleware"], trace.Steps);
+        Assert.Equal(["CommonMiddleware"], trace.Steps);
+    }
+
+    [Fact]
+    public async Task AnApiUsingTheCommonMiddlewaresRunsBehindThem()
+    {
+        var api = new GuardedWebhookApi();
+        var router = NewRouter(new RouterConfiguration(loadControllers: false, apis: [api], commonMiddlewares: [typeof(ApiKeyMiddleware)]));
+        router.AddRoutes(Route.Get("/health", () => "up"));
+        var withKey = new Dictionary<string, string> { ["X-Api-Key"] = "secret" };
+
+        var refused = await Send(router, "POST", "/webhook");
+        var received = await Send(router, "POST", "/webhook", withKey);
+        var declined = await Send(router, "GET", "/health", withKey);
+
+        Assert.Equal(401, refused.Status);
+        Assert.Equal("received", received.Body);
+        Assert.Equal(1, api.Received);
+        Assert.Equal(200, declined.Status);
     }
 
     [Fact]
