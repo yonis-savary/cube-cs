@@ -3,8 +3,9 @@
 # Requests and validation
 
 `Request` normalizes the input once: `"true"`/`"on"`, `"false"`/`"off"` and `"null"` (any case) in
-the query string and in a form become real values, and a JSON object body fills `Post`. A request
-class declares its rules
+the query string and in a form become real values, and a JSON object body fills `Post`. A key sent
+more than once, or ending in `[]` (`tag=lamp&tag[]=desk`), gives the list of its values under its name
+without brackets (`tag`). A request class declares its rules
 
 ```csharp
 public sealed class StoreProductRequest : Request

@@ -61,6 +61,32 @@ public class RequestTests
     }
 
     [Fact]
+    public void AKeyGivenWithAndWithoutBracketsMergesItsValues()
+    {
+        var request = new Request(path: "/products?tag=lamp&tag[]=desk");
+
+        Assert.Equal(new List<object?> { "lamp", "desk" }, request.Query["tag"]);
+    }
+
+    [Fact]
+    public async Task AFormKeyGivenWithAndWithoutBracketsMergesItsValues()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Method = "POST";
+        context.Request.ContentType = "multipart/form-data; boundary=cube";
+        context.Request.Form = new FormCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>
+        {
+            ["tag"] = "lamp",
+            ["tag[]"] = "desk",
+        });
+
+        var request = await Request.FromHttpContext(context);
+        await request.LoadBodyAsync();
+
+        Assert.Equal(new List<object?> { "lamp", "desk" }, request.Post["tag"]);
+    }
+
+    [Fact]
     public void AJsonObjectBodyFillsThePostBag()
     {
         var request = Json("""{"name":"Lamp","price":12,"ratio":1.5,"tags":["a"],"meta":{"x":null}}""");

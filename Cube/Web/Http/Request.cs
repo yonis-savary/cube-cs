@@ -8,6 +8,7 @@ using Cube.Web.Routing;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Primitives;
 
 namespace Cube.Web.Http;
 
@@ -350,19 +351,18 @@ public class Request
         return merged;
     }
 
-    static IReadOnlyDictionary<string, object?> ParseQueryString(string query) =>
-        QueryHelpers.ParseQuery(query).ToDictionary(
-            parameter => parameter.Key.EndsWith("[]") ? parameter.Key[..^2] : parameter.Key,
-            parameter => parameter.Key.EndsWith("[]") || parameter.Value.Count > 1
-                ? (object?)parameter.Value.Select(value => (object?)value).ToList()
-                : parameter.Value.ToString());
+    static IReadOnlyDictionary<string, object?> ParseQueryString(string query) => GroupFields(QueryHelpers.ParseQuery(query));
 
-    static IReadOnlyDictionary<string, object?> FromForm(IFormCollection form) =>
-        form.ToDictionary(
-            field => field.Key.EndsWith("[]") ? field.Key[..^2] : field.Key,
-            field => field.Key.EndsWith("[]") || field.Value.Count > 1
-                ? (object?)field.Value.Select(value => (object?)value).ToList()
-                : field.Value.ToString());
+    static IReadOnlyDictionary<string, object?> FromForm(IFormCollection form) => GroupFields(form);
+
+    static IReadOnlyDictionary<string, object?> GroupFields(IEnumerable<KeyValuePair<string, StringValues>> fields) =>
+        fields
+            .GroupBy(field => field.Key.EndsWith("[]") ? field.Key[..^2] : field.Key)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Any(field => field.Key.EndsWith("[]")) || group.Sum(field => field.Value.Count) > 1
+                    ? (object?)group.SelectMany(field => field.Value).Select(value => (object?)value).ToList()
+                    : group.Single().Value.ToString());
 
     static IReadOnlyDictionary<string, object?> Normalize(IReadOnlyDictionary<string, object?> values) =>
         values.ToDictionary(entry => entry.Key, entry => ToScalar(entry.Value));
