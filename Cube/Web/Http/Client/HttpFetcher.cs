@@ -37,6 +37,8 @@ public class HttpFetcher : IDisposable
     {
         if (!IsHttp(request.Url))
             return HttpFetchResult.Failed(HttpFetchFailure.InvalidUrl, $"[{request.Url}] is not an http or https URL");
+        if (request.Headers.Where(header => !IsHeaderSafe(header.Key) || !IsHeaderSafe(header.Value)).Select(header => header.Key).FirstOrDefault() is { } unsafeName)
+            return HttpFetchResult.Failed(HttpFetchFailure.InvalidHeader, $"Header [{Uri.EscapeDataString(unsafeName)}] holds a line break or a NUL character in its name or value");
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(Timeout);
@@ -65,6 +67,9 @@ public class HttpFetcher : IDisposable
             return HttpFetchResult.Failed(HttpFetchFailure.Timeout, $"[{request.Url}] did not answer within {Timeout.TotalSeconds}s");
         }
     }
+
+    // A line break in a name or a value would end the header and let the caller write others, or a second request
+    static bool IsHeaderSafe(string text) => text.IndexOfAny(['\r', '\n', '\0']) < 0;
 
     protected virtual bool HandleRedirection(HttpFetchRequest request, HttpFetchResponse response, Uri nextUrl, int followed) =>
         IsHttp(nextUrl) && followed < MaxRedirections;

@@ -133,6 +133,7 @@ in a scope.
 | `HttpFetchFailure` | When |
 |---|---|
 | `InvalidUrl` | the URL is not absolute, or not `http` or `https` |
+| `InvalidHeader` | a header name or value holds a line break or a NUL character, which would let it write other headers |
 | `NonPublicAddress` | a public-only fetcher met an address that is not public |
 | `Unreachable` | DNS, connection or TLS failed, or the connection broke off |
 | `Timeout` | `Timeout` elapsed |

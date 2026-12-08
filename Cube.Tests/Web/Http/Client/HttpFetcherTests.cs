@@ -71,6 +71,20 @@ public sealed class HttpFetcherTests : IAsyncLifetime
         Assert.Equal("Mozilla/5.0 (compatible; cube-cs tests)", result.Response.Text);
     }
 
+    [Theory]
+    [InlineData("X-Tenant", "shop\r\nX-Injected: 1")]
+    [InlineData("X-Tenant", "shop\nX-Injected: 1")]
+    [InlineData("X-Tenant", "shop\0")]
+    [InlineData("X-Tenant\r\nX-Injected", "1")]
+    public async Task AHeaderHoldingALineBreakIsRefused(string name, string value)
+    {
+        using var fetcher = new BoundedFetcher();
+
+        var result = await fetcher.Send(new HttpFetchRequest("GET", new Uri($"{address}/agent"), new Dictionary<string, string> { [name] = value }), Cancellation);
+
+        Assert.Equal(HttpFetchFailure.InvalidHeader, result.Failure);
+    }
+
     [Fact]
     public async Task RedirectionsAreFollowedUpToTheLimit()
     {
