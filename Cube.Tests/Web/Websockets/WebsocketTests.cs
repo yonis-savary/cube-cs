@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Cube.Helpers;
 using Cube.Web;
+using Cube.Web.Http;
 using Cube.Web.Websockets;
 using Cube.Web.Websockets.Relays;
 using Microsoft.AspNetCore.Builder;
@@ -209,5 +210,16 @@ public sealed class WebsocketTests : IAsyncLifetime
         Assert.False(configuration.AllowsOrigin("https://evil.test"));
         Assert.True(new WebsocketConfiguration(["*"]).AllowsOrigin("https://evil.test"));
         Assert.Equal(JsonSerializer.Serialize(new[] { "*" }), JsonSerializer.Serialize(new WebsocketConfiguration(["*"]).AllowedOrigins));
+    }
+
+    [Fact]
+    public void AnyCorsOriginDoesNotOpenWebsocketsToEveryOrigin()
+    {
+        var cors = new Cube.Env.Configuration.Configuration(new CorsConfiguration(["*", "https://shop.test"]));
+
+        var configuration = Cube.Env.Configuration.Configuration.WithInstance(cors, () => new WebsocketConfiguration());
+
+        Assert.Equal(["https://shop.test"], configuration.AllowedOrigins);
+        Assert.False(configuration.AllowsOrigin("https://evil.test"));
     }
 }

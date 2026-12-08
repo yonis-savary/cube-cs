@@ -13,7 +13,8 @@ public sealed class WebsocketConfiguration(
 {
     public IWebsocketRelay Relay { get; } = relay ?? new LocalWebsocketRelay();
 
-    public IReadOnlyList<string> AllowedOrigins { get; } = [.. allowedOrigins ?? CorsConfiguration.Resolve().AllowedOrigins];
+    // Browsers apply no CORS to websockets: a CORS "*" must not let any site open one with the user's cookies
+    public IReadOnlyList<string> AllowedOrigins { get; } = [.. allowedOrigins ?? CorsConfiguration.Resolve().AllowedOrigins.Where(origin => origin != "*")];
 
     public int? MaxMessagesPerMinute { get; } = maxMessagesPerMinute;
 
