@@ -63,7 +63,10 @@ changes how a user is found by overriding `UserByIdCore(async, id)`.
 
 `PasswordAuthentication` verifies the `$2y$` hashes of PHP's `password_hash()`, and
 `PasswordAuthentication.HashPassword(password, salt?)` makes new ones. An unknown login still runs
-one verification, so a response time does not tell which logins exist.
+one verification, so a response time does not tell which logins exist. A login matching more than
+one user is refused: keep the values of the `loginFields` disjoint, for instance by refusing a
+username shaped like an email, or a user could register another's email as their username and
+lock them out.
 
 ## Middlewares
 
