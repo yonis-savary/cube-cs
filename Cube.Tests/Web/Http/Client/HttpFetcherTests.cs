@@ -238,6 +238,13 @@ public sealed class HttpFetcherTests : IAsyncLifetime
     [InlineData("::ffff:8.8.8.8", true)]
     [InlineData("64:ff9b::a00:1", false)]
     [InlineData("64:ff9b::808:808", true)]
+    [InlineData("::127.0.0.1", false)]
+    [InlineData("::8.8.8.8", false)]
+    [InlineData("::ffff:0:7f00:1", false)]
+    [InlineData("::ffff:0:808:808", false)]
+    [InlineData("fec0::1", false)]
+    [InlineData("64:ff9b:1::a00:1", false)]
+    [InlineData("64:ff9b:1::808:808", false)]
     public void AnAddressIsPublicOnlyWhenGloballyReachable(string address, bool isPublic) =>
         Assert.Equal(isPublic, IpAddresses.IsPublic(IPAddress.Parse(address)));
 

@@ -58,9 +58,12 @@ The body is never decompressed, so a small compressed body cannot grow past `Max
 A URL typed by a user must not let your server read its own network. With `IsPublicOnly`, every
 connection, the first one and each one a redirection opens, checks the addresses the host resolves
 to, then connects to those very addresses. A host resolving to a loopback, private, link-local,
-CGNAT, multicast, reserved or unspecified address is refused, so is an IPv4-mapped or NAT64 form of
-one. A DNS answer changing between the check and the connection cannot get around it. A public-only
-fetcher ignores the `HTTP_PROXY` variables, since the proxy itself would be the address reached.
+site-local, CGNAT, multicast, reserved or unspecified address is refused, so is an IPv4-mapped or
+NAT64 form of one. IPv4-compatible and IPv4-translated addresses (`::127.0.0.1`, `::ffff:0:7f00:1`)
+and the local-use NAT64 prefix `64:ff9b:1::/48` are refused whatever they carry. The failure message
+names the host, never the address it resolved to. A DNS answer changing between the check and the
+connection cannot get around it. A public-only fetcher ignores the `HTTP_PROXY` variables, since the
+proxy itself would be the address reached.
 
 `IpAddresses.IsPublic(IPAddress)` gives the same check for your own use.
 
