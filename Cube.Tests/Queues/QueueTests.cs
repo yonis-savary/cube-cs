@@ -1,6 +1,9 @@
+using Cube.Env.Configuration;
 using Cube.Queues;
 using Cube.Queues.Drivers;
 using Cube.Tests.Cli;
+using Cube.Tests.Env.Logging;
+using Microsoft.Extensions.Logging;
 
 namespace Cube.Tests.Queues;
 
@@ -91,6 +94,41 @@ public sealed class QueueTests
         await loop;
 
         Assert.Equal([1L, 2L], queue.Handled.Select(handled => handled.Item.InvoiceId));
+    }
+
+    [Fact]
+    public async Task AnItemThatNoLongerDeserializesIsDroppedWithoutLoggingItsPayload()
+    {
+        var (logger, provider) = ListLoggerProvider.CreateLogger();
+        var queue = new SendInvoices(driver);
+        driver.Push(queue.Name, QueuedItem.Now("""{"InvoiceId":"secret-invoice"}"""));
+        queue.Push(Ada);
+
+        Assert.False(await queue.ProcessNext(logger));
+        Assert.True(await queue.ProcessNext(logger));
+
+        Assert.Equal([(Ada, 1)], queue.Handled);
+        var dropped = Assert.Single(provider.Lines, line => line.Level == LogLevel.Error);
+        Assert.Contains("Cube.Tests.Queues.SendInvoices", dropped.Message);
+        Assert.DoesNotContain("secret-invoice", dropped.Message);
+    }
+
+    [Fact]
+    public async Task TheLoopSurvivesAFailureOfTheDriver()
+    {
+        var (logger, provider) = ListLoggerProvider.CreateLogger();
+        var queue = new SendInvoices(new FailingOnceQueueDriver(driver));
+        queue.Push(Ada);
+        var configuration = new Configuration(new QueueConfiguration(failureDelay: TimeSpan.FromMilliseconds(10)));
+
+        var loop = Configuration.WithInstance(configuration, () => queue.Loop(TestContext.Current.CancellationToken, logger));
+        for (var wait = 0; wait < 100 && queue.Handled.Count < 1; wait++)
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        queue.Stop();
+        await loop;
+
+        Assert.Equal([(Ada, 1)], queue.Handled);
+        Assert.Contains(provider.Lines, line => line.Level == LogLevel.Error && line.Exception is InvalidOperationException);
     }
 
     [Fact]

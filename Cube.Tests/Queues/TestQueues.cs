@@ -30,3 +30,15 @@ public sealed class ArchiveOrders : JobQueue<long>
 {
     public override Task Handle(long orderId) => Task.CompletedTask;
 }
+
+public sealed class FailingOnceQueueDriver(IQueueDriver inner) : IQueueDriver
+{
+    int calls;
+
+    public void Push(string queue, QueuedItem item) => inner.Push(queue, item);
+
+    public QueuedItem? Next(string queue) =>
+        Interlocked.Increment(ref calls) == 1 ? throw new InvalidOperationException("Redis is down") : inner.Next(queue);
+
+    public void Flush(string queue) => inner.Flush(queue);
+}

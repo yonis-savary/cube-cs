@@ -36,6 +36,20 @@ or Ctrl+C, finishing the current one first; the web process can run it too, see
 [In the web process](./28-queues.md#in-the-web-process). `--flush` deletes every item. `ProcessNext()`,
 `Loop()`, `Stop()` and `Flush()` do the same from code.
 
+## When an item cannot be processed
+
+| Failure | What the queue does |
+|---|---|
+| `Handle()` throws `RetryLater(delay)` | pushes the item back for `delay`, `Attempt` + 1 |
+| `Handle()` throws anything else | logs a warning, then drops the item unless `OnError()` answers a delay |
+| the payload no longer reads as `TItem`, its shape having changed between two deployments | logs an error naming the queue, without the payload, and drops the item |
+| the driver throws, Redis or the database being down | `Loop()` logs an error and goes on after `QueueConfiguration.FailureDelay`, 5 seconds by default |
+
+Change the shape of `TItem` in a way that still reads the items already queued, a new property
+being optional, or empty the queue before deploying.
+
+## Drivers
+
 The driver comes from `QueueConfiguration(driver)`, or from `GetDriver()` overridden by one queue:
 
 | Driver | Stores items | Shared between processes |
@@ -43,6 +57,9 @@ The driver comes from `QueueConfiguration(driver)`, or from `GetDriver()` overri
 | `MemoryQueueDriver.Instance` (default) | in the process | no: only a worker of the same process sees them |
 | `new DatabaseQueueDriver()` | in a `__cube_queue` table, created on first use | yes |
 | `new RedisQueueDriver(host, port, password)` | in a Redis list, delayed items in a sorted set | yes |
+
+`QueueConfiguration(driver, idleDelay, failureDelay)` also sets how long `Loop()` waits when the
+queue is empty (`idleDelay`, 50 ms) and after a failure of the driver (`failureDelay`, 5 seconds).
 
 The memory driver suits tests and work done within one process. A worker run by `cube:queue`
 needs the database or Redis driver. `RedisQueueDriver` reads `QUEUE_REDIS_HOST` (`redis`) and
@@ -63,7 +80,7 @@ new WebProcessRunnersConfiguration(queues: [typeof(SendInvoices), typeof(Archive
 
 | Runner | Does |
 |---|---|
-| `QueueRunner`, one per queue | runs `Loop()` until the server stops, the current item being finished first; a failure of the driver is logged and the loop restarts 5 seconds later |
+| `QueueRunner`, one per queue | runs `Loop()` until the server stops, the current item being finished first; a failure of the driver is logged and the loop goes on 5 seconds later |
 | `SchedulerRunner` | wakes at the start of each minute and does what `routine:launch` does, each task in its own process |
 
 Every web instance runs the configured runners. Workers share a queue as `cube:queue` processes do,

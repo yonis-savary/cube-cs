@@ -26,7 +26,7 @@ public abstract class JobQueue
     public async Task Loop(CancellationToken cancellation = default, Logger? logger = null)
     {
         logger ??= Logger.Instance;
-        var idleDelay = QueueConfiguration.Resolve().IdleDelay;
+        var configuration = QueueConfiguration.Resolve();
         shouldStop = false;
 
         logger.LogInformation("Starting queue {Queue}", Name);
@@ -34,8 +34,8 @@ public abstract class JobQueue
         {
             while (!shouldStop && !cancellation.IsCancellationRequested)
             {
-                if (!await ProcessNext())
-                    await Task.Delay(idleDelay, cancellation);
+                if (await TryProcessNext(logger, configuration) is { } delay)
+                    await Task.Delay(delay, cancellation);
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -43,6 +43,19 @@ public abstract class JobQueue
         }
 
         logger.LogInformation("Stopped queue {Queue}", Name);
+    }
+
+    async Task<TimeSpan?> TryProcessNext(Logger logger, QueueConfiguration configuration)
+    {
+        try
+        {
+            return await ProcessNext() ? null : configuration.IdleDelay;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Caught an exception in the loop of {Queue}, resuming in {Delay}", Name, configuration.FailureDelay);
+            return configuration.FailureDelay;
+        }
     }
 }
 
@@ -72,7 +85,9 @@ public abstract class JobQueue<TItem> : JobQueue
         if (await Driver.NextAsync(Name) is not { } queued)
             return false;
 
-        var item = JsonSerializer.Deserialize<TItem>(queued.Payload)!;
+        if (!TryDeserialize(queued, logger, out var item))
+            return false;
+
         currentItem = queued;
         try
         {
@@ -96,6 +111,22 @@ public abstract class JobQueue<TItem> : JobQueue
         finally
         {
             currentItem = null;
+        }
+    }
+
+    // Its payload is not logged: it may hold personal data
+    bool TryDeserialize(QueuedItem queued, Logger logger, out TItem item)
+    {
+        try
+        {
+            item = JsonSerializer.Deserialize<TItem>(queued.Payload)!;
+            return true;
+        }
+        catch (JsonException exception)
+        {
+            logger.LogError(exception, "Dropped an item of {Queue} (attempt {Attempt}) whose payload is not a {Type}", Name, queued.Attempt, typeof(TItem).Name);
+            item = default!;
+            return false;
         }
     }
 }
