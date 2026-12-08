@@ -29,6 +29,19 @@ public sealed partial class RememberMe(
 
     public async Task<Response> Handle(Request request, Func<Request, Task<Response>> next)
     {
+        var loggedBeforeHandler = false;
+        var response = await RememberOrPass(request, passed =>
+        {
+            loggedBeforeHandler = Authentication.IsLogged();
+            return next(passed);
+        });
+
+        var loggedOut = loggedBeforeHandler && !Authentication.IsLogged() && TokenOf(request) is not null;
+        return loggedOut ? await ForgetAsync(request, response) : response;
+    }
+
+    async Task<Response> RememberOrPass(Request request, Func<Request, Task<Response>> next)
+    {
         if (Authentication.IsLogged() || TokenOf(request) is not { } token || await RememberedUserOf(true, token) is not { } userId)
             return await next(request);
 
@@ -63,6 +76,12 @@ public sealed partial class RememberMe(
     public void ForgetUser(object user) => SyncPath.Wait(ForgetUserCore(false, user));
 
     public Task ForgetUserAsync(object user) => ForgetUserCore(true, user).AsTask();
+
+    internal void ForgetTokenOf(Request request)
+    {
+        if (TokenOf(request) is { } token)
+            SyncPath.Wait(DropToken(false, token));
+    }
 
     async ValueTask<Response> RegisterCore(bool async, Model user, Response response)
     {

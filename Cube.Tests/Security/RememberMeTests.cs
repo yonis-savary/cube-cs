@@ -1,3 +1,4 @@
+using Cube.Core;
 using Cube.Data.Sql;
 using Cube.Env.Caches;
 using Cube.Env.Sessions;
@@ -144,6 +145,43 @@ public sealed class RememberMeTests(TestDatabases databases) : IClassFixture<Tes
         var expired = Assert.Single(response.Cookies);
         Assert.Equal("", expired.Value);
         Assert.True(expired.Options.Expires < DateTimeOffset.UtcNow);
+        Assert.False((await Visit(database, token)).Authentication.IsLogged());
+    }
+
+    [Fact]
+    public async Task LoggingOutBehindTheMiddlewareForgetsTheToken()
+    {
+        var database = Seed();
+        var token = RegisterAda(database);
+        var authentication = NewAuthentication();
+        var request = new Request(cookies: new Dictionary<string, string> { [CookieName] = token });
+
+        var response = await Database.WithInstanceAsync(database, () => RememberMeOf(authentication, refresh: false).Handle(request, _ =>
+        {
+            authentication.Logout();
+            return Task.FromResult(Response.Ok());
+        }));
+
+        Assert.Equal("", Assert.Single(response.Cookies).Value);
+        Assert.False((await Visit(database, token)).Authentication.IsLogged());
+    }
+
+    [Fact]
+    public async Task LoggingOutAnywhereDropsTheTokenOfTheRequest()
+    {
+        var database = Seed();
+        var token = RegisterAda(database);
+        var authentication = NewAuthentication();
+        new RememberMeLogoutListener().Register(events);
+
+        Scope.Run(() =>
+        {
+            Scope.Current.Provide(new Request(cookies: new Dictionary<string, string> { [CookieName] = token }));
+            Scope.Current.Provide(RememberMeOf(authentication));
+            Database.WithInstance(database, () => authentication.LoginById(1L));
+            authentication.Logout();
+        });
+
         Assert.False((await Visit(database, token)).Authentication.IsLogged());
     }
 

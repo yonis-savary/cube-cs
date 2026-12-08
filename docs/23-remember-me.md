@@ -23,6 +23,10 @@ request and expires its cookie; `ForgetUser(user)` invalidates every token of a 
 device. Tokens are kept in the `Cache`, hashed. `RegisterAsync()`, `ForgetAsync()` and
 `ForgetUserAsync()` do the same with the async cache, which the middleware uses.
 
+`Authentication.Logout()` drops the token of the current request, so the next visit is not logged
+back in, whether or not the logout route is behind the middleware. Behind it, the response also
+expires the cookie.
+
 | `RememberMeConfiguration` option | Default |
 |---|---|
 | `cookieName` | `remember-me-token` |
