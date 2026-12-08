@@ -171,8 +171,8 @@ public class HttpFetcher : IDisposable
     {
         var host = context.DnsEndPoint.Host.Trim('[', ']');
         var addresses = IPAddress.TryParse(host, out var literal) ? [literal] : await Dns.GetHostAddressesAsync(host, cancellation);
-        if (addresses.FirstOrDefault(address => !IpAddresses.IsPublic(address)) is { } refused)
-            throw new HttpFetchException(HttpFetchFailure.NonPublicAddress, $"Refused to reach [{host}]: it resolves to [{refused}], which is not a public address");
+        if (!addresses.All(IpAddresses.IsPublic))
+            throw new HttpFetchException(HttpFetchFailure.NonPublicAddress, $"Refused to reach [{host}]: it resolves to an address that is not public");
 
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try

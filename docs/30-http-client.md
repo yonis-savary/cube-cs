@@ -11,12 +11,19 @@ using var fetcher = new HttpFetcher();
 
 var result = await fetcher.Get("https://status.example.com/api/health");
 if (!result.IsSuccess)
-    return Response.BadGateway(result.Message);   // result.Failure says which: Timeout, TooLarge, ...
+{
+    Logger.Instance.LogWarning("Health check failed: {Failure} {Message}", result.Failure, result.Message);
+    return Response.BadGateway("The status service is unavailable");
+}
 
 var health = result.Response.Text;               // or .Body for the bytes, .Status, .GetHeader()
 ```
 
 Build a fetcher once and reuse it: it keeps its connections open between calls.
+
+`result.Message` is meant for your logs, not for the client: it names the URL and the underlying
+network error, which tells whoever chose the URL how your network answered. `result.Failure` says
+which failure it is: `Timeout`, `TooLarge`, ...
 
 ## Configuring a fetcher
 

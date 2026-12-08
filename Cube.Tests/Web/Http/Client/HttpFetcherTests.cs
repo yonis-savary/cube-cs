@@ -176,7 +176,7 @@ public sealed class HttpFetcherTests : IAsyncLifetime
         var result = await fetcher.Get($"http://{host}:{port}/agent", cancellation: Cancellation);
 
         Assert.Equal(HttpFetchFailure.NonPublicAddress, result.Failure);
-        Assert.Contains("is not a public address", result.Message);
+        Assert.Equal($"Refused to reach [{host.Trim('[', ']')}]: it resolves to an address that is not public", result.Message);
     }
 
     [Fact]
