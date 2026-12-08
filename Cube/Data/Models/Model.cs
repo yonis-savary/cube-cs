@@ -149,7 +149,7 @@ public abstract class Model
         return FindWhereCore(async, modelType, new Dictionary<string, object?> { [primaryKey] = prototype.GetFields()[primaryKey].Parse(key) }, [], database, cancellation);
     }
 
-    internal static ObjectParam ToObjectParam(Type modelType, bool nullable, bool withRelations)
+    internal static ObjectParam ToObjectParam(Type modelType, bool nullable, IEnumerable<string> relations, bool nested = false)
     {
         var prototype = Instanciate(modelType);
         var rules = new Dictionary<string, Rule>();
@@ -159,15 +159,19 @@ public abstract class Model
             if (field.IsAutoIncrement)
                 continue;
 
-            var forceNullable = field.HasReference && !withRelations;
+            var forceNullable = field.HasReference && nested;
             var rule = field.ToRule(forceNullable ? true : null);
             rule.IsOptional = field.IsNullable || field.HasDefault || forceNullable;
             rules[field.Name] = rule;
         }
 
-        foreach (var relation in withRelations ? prototype.GetRelations() : [])
+        var relationsByName = prototype.GetRelations().ToDictionary(relation => relation.Name);
+        foreach (var name in relations)
         {
-            var targetRule = ToObjectParam(relation.TargetType, true, false).WithOptionalKeys(relation.ToColumn);
+            if (!relationsByName.TryGetValue(name, out var relation))
+                throw new ArgumentException($"[{modelType.Name}] has no relation [{name}]: expected one of [{string.Join(", ", relationsByName.Keys)}]");
+
+            var targetRule = ToObjectParam(relation.TargetType, true, [], true).WithOptionalKeys(relation.ToColumn);
             rules[relation.Name] = relation.HoldsMany ? Param.Array(targetRule, true).Optional() : targetRule.Optional();
         }
 
@@ -175,13 +179,14 @@ public abstract class Model
             .WithTransformer(data => data is IReadOnlyDictionary<string, object?> values ? Instanciate(modelType).Fill(values) : null);
     }
 
-    internal static Model FromRequest(Type modelType, Request request, IReadOnlyDictionary<string, object?>? forced, bool forbidsPrimaryKey, IEnumerable<string>? forbidden)
+    internal static Model FromRequest(Type modelType, Request request, IReadOnlyDictionary<string, object?>? forced, bool forbidsPrimaryKey, IEnumerable<string>? forbidden, IEnumerable<string>? relations)
     {
         var prototype = Instanciate(modelType);
-        var rule = ToObjectParam(modelType, false, true);
+        var rule = ToObjectParam(modelType, false, relations ?? []);
         if (forbidsPrimaryKey && prototype.GetPrimaryKey() is { } primaryKey)
             rule.Without(primaryKey);
-        rule.Without(forbidden ?? []);
+        foreach (var path in forbidden ?? [])
+            Forbid(rule, path);
 
         var validation = rule.Validate(request.All());
         if (!validation.IsValid || validation.Result is not Model model)
@@ -191,6 +196,24 @@ public abstract class Model
             model.Set(field, value);
 
         return model;
+    }
+
+    static void Forbid(ObjectParam rule, string path)
+    {
+        if (path.Split('.', 2) is not [var key, var rest])
+        {
+            rule.Without(path);
+            return;
+        }
+
+        var nested = rule.Rules.GetValueOrDefault(key) switch
+        {
+            ObjectParam objectRule => objectRule,
+            ArrayParam { ChildRule: ObjectParam objectRule } => objectRule,
+            _ => null,
+        };
+        if (nested is not null)
+            Forbid(nested, rest);
     }
 
     internal Model MarkAsPersisted(bool relationsToo = false)
@@ -561,10 +584,10 @@ public abstract class Model<TSelf> : Model where TSelf : Model<TSelf>, IModelDes
 
     public static TSelf FromDictionary(IReadOnlyDictionary<string, object?> data) => (TSelf)new TSelf().Fill(data);
 
-    public static ObjectParam ToObjectParam(bool nullable = false, bool withRelations = true) => ToObjectParam(typeof(TSelf), nullable, withRelations);
+    public static ObjectParam ToObjectParam(bool nullable = false, IEnumerable<string>? relations = null) => ToObjectParam(typeof(TSelf), nullable, relations ?? []);
 
-    public static TSelf FromRequest(Request request, IReadOnlyDictionary<string, object?>? forced = null, bool forbidsPrimaryKey = true, IEnumerable<string>? forbidden = null) =>
-        (TSelf)FromRequest(typeof(TSelf), request, forced, forbidsPrimaryKey, forbidden);
+    public static TSelf FromRequest(Request request, IReadOnlyDictionary<string, object?>? forced = null, bool forbidsPrimaryKey = true, IEnumerable<string>? forbidden = null, IEnumerable<string>? relations = null) =>
+        (TSelf)FromRequest(typeof(TSelf), request, forced, forbidsPrimaryKey, forbidden, relations);
 
     public TSelf Save(Database? database = null)
     {

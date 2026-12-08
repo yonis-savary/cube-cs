@@ -299,7 +299,7 @@ public sealed class ModelTests(TestDatabases databases) : IClassFixture<TestData
             ["agency"] = new Dictionary<string, object?> { ["name"] = "Lyon" },
         });
 
-        var product = Product.FromRequest(request, new Dictionary<string, object?> { ["in_stock"] = false });
+        var product = Product.FromRequest(request, new Dictionary<string, object?> { ["in_stock"] = false }, relations: ["agency"]);
 
         Assert.False(product.Data.ContainsKey("id"));
         Assert.Equal(120.50m, product.Price);
@@ -307,6 +307,42 @@ public sealed class ModelTests(TestDatabases databases) : IClassFixture<TestData
         Assert.Equal("Lyon", product.Agency.Value!.Name);
         Assert.False(product.IsPersisted);
     }
+
+    [Fact]
+    public void IgnoresTheRelationsARequestWasNotAllowedToFill()
+    {
+        var request = new Request("POST", "/products", post: new Dictionary<string, object?>
+        {
+            ["name"] = "Desk",
+            ["price"] = "120.50",
+            ["agency"] = new Dictionary<string, object?> { ["name"] = "Lyon" },
+        });
+
+        var product = Product.FromRequest(request);
+
+        Assert.Equal("Desk", product.Name);
+        Assert.False(product.IsLoaded("agency"));
+    }
+
+    [Fact]
+    public void ForbidsTheFieldsOfAnAllowedRelation()
+    {
+        var request = new Request("POST", "/products", post: new Dictionary<string, object?>
+        {
+            ["name"] = "Desk",
+            ["price"] = "120.50",
+            ["agency"] = new Dictionary<string, object?> { ["name"] = "Lyon", ["city"] = "Paris" },
+        });
+
+        var product = Product.FromRequest(request, forbidden: ["agency.city"], relations: ["agency"]);
+
+        Assert.Equal("Lyon", product.Agency.Value!.Name);
+        Assert.False(product.Agency.Value.Data.ContainsKey("city"));
+    }
+
+    [Fact]
+    public void AnUnknownRelationIsRefused() =>
+        Assert.Throws<ArgumentException>(() => Product.ToObjectParam(relations: ["supplier"]));
 
     [Fact]
     public void DescribesItsShapeAsARule()
@@ -320,7 +356,8 @@ public sealed class ModelTests(TestDatabases databases) : IClassFixture<TestData
         Assert.True(wrongDate.Children.ContainsKey("release_date"));
         Assert.False(rule.Rules.ContainsKey("id"));
         Assert.True(rule.Rules["in_stock"].IsOptional);
-        Assert.True(rule.Rules.ContainsKey("agency"));
+        Assert.False(rule.Rules.ContainsKey("agency"));
+        Assert.True(Product.ToObjectParam(relations: ["agency"]).Rules.ContainsKey("agency"));
         Assert.Throws<InvalidOperationException>(() => Product.FromRequest(new Request("POST", "/products")));
     }
 }

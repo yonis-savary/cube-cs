@@ -56,7 +56,7 @@ found?.Destroy();
 | `FindOrCreate(conditions, out created, extras)` | finds, or inserts conditions and extras; extras are saved either way |
 | `InsertRow(data)`, `UpdateRow(id, data)`, `DeleteId(id)`, `DeleteWhere(conditions)` | write from a dictionary |
 | `FromDictionary(data)` | a new, unsaved model, relations included |
-| `ToObjectParam()`, `FromRequest(request, forced)` | the validation rule of the model, and a model built from a valid request |
+| `ToObjectParam(relations)`, `FromRequest(request, forced, forbidden, relations)` | the validation rule of the model, and a model built from a valid request, see [Building a model from a request](#building-a-model-from-a-request) |
 
 An instance has `Save()`, `Destroy()`, `Reload()`, `Patch(data)`, `Merge(data or request)` (known
 fields only), `Replicate()` (without its primary key), `ToDictionary()`, and `Data`, `Original`
@@ -95,6 +95,25 @@ public sealed class AttachProductRequest : Request
     });
 }
 ```
+
+### Building a model from a request
+
+`FromRequest` validates the request against the fields of the model and builds an unsaved model.
+The primary key is dropped, and so are the fields listed in `forbidden`:
+
+```csharp
+var user = User.FromRequest(request, forced: new Dictionary<string, object?> { ["agency_id"] = agency.Id }, forbidden: ["is_admin"]);
+```
+
+Relations are refused unless you name them in `relations`, because a related model is saved with
+its owner: a `roles` list accepted from a registration form would let the client pick its roles.
+A dotted entry of `forbidden` drops a field of an accepted relation:
+
+```csharp
+var product = Product.FromRequest(request, relations: ["agency"], forbidden: ["agency.city"]);
+```
+
+`ToObjectParam(relations: [...])` follows the same rule, and an unknown relation name throws.
 
 A model returned by a callback, alone or in a list, is written as JSON by `ToDictionary()`:
 
