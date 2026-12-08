@@ -216,6 +216,23 @@ public sealed class QueryBuilderTests
     }
 
     [Fact]
+    public void BindsTheValuesOfARawCondition()
+    {
+        var statement = Sqlite.Build(Query.Select("product")
+            .Where("name", "Desk")
+            .WhereRaw("price * {} <= {}", 1.2m, "1 OR 1=1"));
+
+        Assert.EndsWith("WHERE `product`.name = @p0 AND price * @p1 <= @p2", statement.Sql);
+        Assert.Equal(["Desk", 1.2m, "1 OR 1=1"], statement.Parameters);
+    }
+
+    [Fact]
+    public void LeavesARawConditionWithoutValuesUntouched()
+    {
+        Assert.EndsWith("WHERE metadata <> '{}'", Sqlite.Build(Query.Select("product").WhereRaw("metadata <> '{}'")).Sql);
+    }
+
+    [Fact]
     public async Task RefusesToReadChunksOfNoRow()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => Query.Select("product").Chunk(0, _ => { }));

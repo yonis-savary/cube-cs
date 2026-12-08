@@ -78,6 +78,39 @@ var total = Product.Select().Where("agency_id", 2).Count();
 below 1; `Execute()` runs a write and answers the number of rows written. `Query.Select("table")`
 reads `Row` models, which accept any column.
 
+**Column names are format-checked, not authorised.** `Where()`, `Order()`, `FindWhere()` and
+`With()` refuse a name that is not an identifier, but accept any column or relation of the
+table. Map what a client sends onto an allowlist, never pass a query-string key as is: a
+`?sort=password_hash` would let the client sort, or filter, on a secret it never sees.
+
+```csharp
+string[] sortable = ["name", "price", "release_date"];
+var sort = request.Query.GetValueOrDefault("sort") is string asked && sortable.Contains(asked) ? asked : "name";
+
+var products = Product.Select().Order(sort, "ASC").Fetch();
+```
+
+## Raw SQL
+
+Some calls paste a string into the SQL as it is. Interpolating a value into that string, with
+`$"..."` or `+`, is **SQL injection**: give the values separately, behind `{}` placeholders, and
+they are bound as parameters.
+
+```csharp
+var affordable = Product.Select()
+    .WhereRaw("price * {} <= {}", 1 + taxRate, budget)   // both values are bound
+    .Fetch();
+```
+
+| Raw call | What it pastes | Values |
+|---|---|---|
+| `Database.Exec()`, `Query()`, `Scalar()` and their `Async` twins, given a string | the whole statement | `{}` placeholders |
+| `WhereRaw(expression, values)` | one condition of the `WHERE` | `{}` placeholders |
+| `SelectExpression(expression, alias)` | one selected column | none: write only constant SQL |
+| `ModelField.DefaultExpression(expression)` | the column default of the migration DDL | none: write only constant SQL |
+
+Without values, `{}` is left as it is, as in `Database.Exec()`.
+
 ## Engines
 
 | Driver | Package | Notes |

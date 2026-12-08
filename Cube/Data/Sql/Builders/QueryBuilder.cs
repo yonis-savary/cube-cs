@@ -32,10 +32,15 @@ public abstract class QueryBuilder
 
     public SqlStatement Interpolate(string sql, IReadOnlyList<object?> context)
     {
-        if (context.Count == 0)
-            return new SqlStatement(sql, []);
-
         var parameters = new StatementParameters();
+        return parameters.ToStatement(Interpolate(sql, context, parameters));
+    }
+
+    protected string Interpolate(string sql, IReadOnlyList<object?> context, StatementParameters parameters)
+    {
+        if (context.Count == 0)
+            return sql;
+
         var output = new StringBuilder(sql.Length);
         var used = 0;
         char? quote = null;
@@ -64,7 +69,7 @@ public abstract class QueryBuilder
         if (used != context.Count)
             throw new ArgumentException($"[{sql}] holds {used} {{}} placeholders, but {context.Count} values are given");
 
-        return parameters.ToStatement(output.ToString());
+        return output.ToString();
     }
 
     // A doubled delimiter closes then reopens the quoted text, which leaves the state unchanged as a whole
@@ -252,7 +257,7 @@ public abstract class QueryBuilder
     {
         ConditionGroup group => GetConditionsBody(query, group.Conditions, parameters) is { Length: > 0 } body ? $"({body})" : "",
         FieldComparison comparison => GetFieldComparison(comparison),
-        RawCondition raw => raw.Expression,
+        RawCondition raw => Interpolate(raw.Expression, raw.Values, parameters),
         FieldCondition field => string.Concat(
             field.Table is null ? "" : $"{GetTable(field.Table)}.",
             $"{field.Column} {field.Operator} {GetValue(query, field.Value, parameters)}",

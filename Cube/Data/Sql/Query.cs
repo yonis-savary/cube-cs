@@ -219,9 +219,9 @@ public sealed class Query<TModel> : Query where TModel : Model
 
     public Query<TModel> WhereNotIn(string field, object value, string? table = null) => Where(field, value, "NOT IN", table);
 
-    public Query<TModel> WhereRaw(string expression)
+    public Query<TModel> WhereRaw(string expression, params IReadOnlyList<object?> values)
     {
-        Conditions.Add(new RawCondition(expression));
+        Conditions.Add(new RawCondition(expression, values));
         return this;
     }
 
