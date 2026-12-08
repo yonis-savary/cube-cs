@@ -378,40 +378,60 @@ public sealed partial class OpenApiSource(JsonObject document, IReadOnlyList<str
 
     bool IsClass(JsonObject schema) => IsObject(schema) && PropertiesOf(schema).Count > 0;
 
-    bool IsObject(JsonObject schema)
+    bool IsObject(JsonObject schema) => IsObject(schema, []);
+
+    // An allOf part met again along the way adds nothing to the union, which keeps a cycle of parts from recursing forever
+    bool IsObject(JsonObject schema, HashSet<JsonObject> visited)
     {
         schema = Resolve(schema);
+        if (!visited.Add(schema))
+            return false;
+
         return TypesOf(schema).Contains("object")
             || schema["properties"] is not null
-            || (schema["allOf"] as JsonArray ?? []).OfType<JsonObject>().Any(IsObject);
+            || (schema["allOf"] as JsonArray ?? []).OfType<JsonObject>().Any(part => IsObject(part, visited));
     }
 
-    List<(string Key, JsonNode? Schema)> PropertiesOf(JsonObject schema)
+    List<(string Key, JsonNode? Schema)> PropertiesOf(JsonObject schema) => PropertiesOf(schema, []);
+
+    List<(string Key, JsonNode? Schema)> PropertiesOf(JsonObject schema, HashSet<JsonObject> visited)
     {
         schema = Resolve(schema);
         var properties = new List<(string Key, JsonNode? Schema)>();
+        if (!visited.Add(schema))
+            return properties;
+
         foreach (var part in (schema["allOf"] as JsonArray ?? []).OfType<JsonObject>())
-            properties.AddRange(PropertiesOf(part));
+            properties.AddRange(PropertiesOf(part, visited));
         foreach (var (key, property) in schema["properties"] as JsonObject ?? [])
             properties.Add((key, property));
 
         return [.. properties.GroupBy(property => property.Key).Select(group => group.Last())];
     }
 
-    HashSet<string> RequiredOf(JsonObject schema)
+    HashSet<string> RequiredOf(JsonObject schema) => RequiredOf(schema, []);
+
+    HashSet<string> RequiredOf(JsonObject schema, HashSet<JsonObject> visited)
     {
         schema = Resolve(schema);
+        if (!visited.Add(schema))
+            return [];
+
         var required = (schema["required"] as JsonArray ?? []).Select(StringOf).OfType<string>().ToHashSet();
         foreach (var part in (schema["allOf"] as JsonArray ?? []).OfType<JsonObject>())
-            required.UnionWith(RequiredOf(part));
+            required.UnionWith(RequiredOf(part, visited));
 
         return required;
     }
 
-    bool IsNullable(JsonNode? node)
+    bool IsNullable(JsonNode? node) => IsNullable(node, []);
+
+    bool IsNullable(JsonNode? node, HashSet<JsonObject> visited)
     {
         if (node is not JsonObject schema)
             return true;
+        if (!visited.Add(schema))
+            return false;
 
         var declaresNull = schema["nullable"]?.GetValue<bool>() == true
             || TypesOf(schema).Contains("null")
@@ -420,9 +440,9 @@ public sealed partial class OpenApiSource(JsonObject document, IReadOnlyList<str
         if (declaresNull)
             return true;
         if (schema["$ref"] is not null)
-            return IsNullable(Resolve(schema));
+            return IsNullable(Resolve(schema), visited);
 
-        return schema["allOf"] is JsonArray { Count: 1 } allOf && IsNullable(allOf[0]);
+        return schema["allOf"] is JsonArray { Count: 1 } allOf && IsNullable(allOf[0], visited);
     }
 
     static List<JsonNode?> VariantsOf(JsonObject schema) =>
@@ -440,8 +460,15 @@ public sealed partial class OpenApiSource(JsonObject document, IReadOnlyList<str
 
     JsonObject Resolve(JsonObject schema)
     {
+        var followed = new List<string>();
         while (StringOf(schema["$ref"]) is { } pointer)
+        {
+            if (followed.Contains(pointer))
+                throw new InvalidOperationException($"Reference [{pointer}] leads back to itself ({string.Join(" -> ", followed.Append(pointer))}): a $ref cycle points to no schema");
+
+            followed.Add(pointer);
             schema = ResolvePointer(pointer);
+        }
 
         return schema;
     }

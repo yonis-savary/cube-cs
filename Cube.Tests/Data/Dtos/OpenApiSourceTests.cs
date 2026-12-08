@@ -159,6 +159,38 @@ public sealed class OpenApiSourceTests : IDisposable
         Assert.Contains("Refs.Output.PetCategory", exception.Message);
     }
 
+    [Theory]
+    [InlineData("""{"Loop": {"$ref": "#/components/schemas/Loop"}}""")]
+    [InlineData("""{"Ping": {"$ref": "#/components/schemas/Pong"}, "Pong": {"$ref": "#/components/schemas/Ping"}}""")]
+    public void RefusesAReferenceCycle(string schemas)
+    {
+        var json = $$$"""{"openapi": "3.0.3", "info": {"title": "Shop"}, "paths": {}, "components": {"schemas": {{{schemas}}}}}""";
+
+        var exception = Assert.Throws<InvalidOperationException>(() => SourceOf(json).ToClasses());
+        Assert.Contains("$ref cycle", exception.Message);
+    }
+
+    [Fact]
+    public void AnAllOfThatIncludesItselfAddsItsOtherParts()
+    {
+        var json = """
+            {"openapi": "3.0.3", "info": {"title": "Shop"}, "paths": {}, "components": {"schemas": {
+                "Pet": {"allOf": [
+                    {"$ref": "#/components/schemas/Pet"},
+                    {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "parent": {"allOf": [{"$ref": "#/components/schemas/Pet"}]}, "tag": {"$ref": "#/components/schemas/Tag"}}}
+                ]},
+                "Tag": {"allOf": [{"$ref": "#/components/schemas/Tag"}]}
+            }}}
+            """;
+
+        var pet = SourceOf(json).ToClasses().Single(dto => dto.Name == "Pet").Properties.ToDictionary(property => property.Key);
+
+        Assert.True(pet["name"].IsRequired);
+        Assert.Equal(new ClassType("Pet", OpenApiSource.OutputNamespace), pet["parent"].Type);
+        Assert.False(pet["parent"].IsNullable);
+        Assert.Equal(MixedType.Instance, pet["tag"].Type);
+    }
+
     [Fact]
     public void TheClientSendsTheConfiguredCredentialWhereTheOperationAcceptsIt()
     {
