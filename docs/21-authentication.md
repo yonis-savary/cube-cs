@@ -26,6 +26,29 @@ both regenerate the session id. `IsLogged()`, `User()`, `User<TUser>()` and `Use
 logged user back, rebuilt from the session without a query: the credential fields of the provider
 are never stored.
 
+## Refreshing the logged user
+
+The session keeps the user as it was at login: a role you remove, or a user you ban, still shows in
+an open session. `Refresh()` reads the user again from the provider and stores it in the session;
+when the provider no longer finds them, it logs them out and answers `false`:
+
+```csharp
+public Response UpdateProfile(UpdateProfileRequest request, Authentication authentication)
+{
+    authentication.User<Customer>().Merge(request).Save();
+    authentication.Refresh();                         // the session now holds the new name and email
+
+    return Response.NoContent();
+}
+```
+
+cube-cs does not refresh the user on every request, which would cost a query each time. Call
+`Refresh()` (or `RefreshAsync()`) where it matters: after the user edits their own profile, or in a
+middleware guarding sensitive routes, so a revoked permission or a deleted user takes effect there.
+It changes the session of the current request only.
+
+## Providers
+
 | Provider | Does |
 |---|---|
 | `ModelAuthentication(typeof(Customer))` | finds users by primary key, checks nothing |

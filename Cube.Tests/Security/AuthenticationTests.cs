@@ -148,6 +148,33 @@ public sealed class AuthenticationTests(TestDatabases databases) : IClassFixture
     }
 
     [Fact]
+    public async Task RefreshReloadsTheLoggedUser()
+    {
+        var database = Seed(DatabaseDrivers.Sqlite);
+        var authentication = AuthenticationWith(ByEmailOrLogin);
+        Database.WithInstance(database, () => authentication.LoginById(1L));
+        Customer.UpdateRow(1L, new Dictionary<string, object?> { ["login"] = "ada-lovelace" }, database);
+
+        Assert.Equal("ada", authentication.User<Customer>().Login);
+        Assert.True(Database.WithInstance(database, () => authentication.Refresh()));
+        Assert.Equal("ada-lovelace", authentication.User<Customer>().Login);
+        Assert.True(await Database.WithInstanceAsync(database, () => authentication.RefreshAsync()));
+    }
+
+    [Fact]
+    public void RefreshLogsOutAUserThatNoLongerExists()
+    {
+        var database = Seed(DatabaseDrivers.Sqlite);
+        var authentication = AuthenticationWith(ByEmailOrLogin);
+        Database.WithInstance(database, () => authentication.LoginById(1L));
+        Customer.DeleteId(1L, database);
+
+        Assert.False(Database.WithInstance(database, () => authentication.Refresh()));
+        Assert.False(authentication.IsLogged());
+        Assert.False(AuthenticationWith(ByEmailOrLogin).Refresh());
+    }
+
+    [Fact]
     public void AProviderThatVerifiesNothingCannotAttempt()
     {
         var authentication = AuthenticationWith(new ModelAuthentication(typeof(Customer)));

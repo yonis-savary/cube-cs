@@ -95,6 +95,28 @@ public sealed class Authentication(AuthenticationConfiguration configuration, Se
         new LoggedOutUser(user, userId).Dispatch(Events);
     }
 
+    public bool Refresh() => SyncPath.Result(RefreshCore(false));
+
+    public Task<bool> RefreshAsync() => RefreshCore(true).AsTask();
+
+    async ValueTask<bool> RefreshCore(bool async)
+    {
+        if (bearerUser is not null)
+            return true;
+        if (Storage.Get(SessionUserData) is null || UserId() is not { } id)
+            return false;
+
+        if ((async ? await Provider.UserByIdAsync(id) : Provider.UserById(id)) is not { } user)
+        {
+            Logout();
+            return false;
+        }
+
+        Storage.Set(SessionUserClass, user.GetType().AssemblyQualifiedName);
+        Storage.Set(SessionUserData, ToSessionData(user));
+        return true;
+    }
+
     public bool IsLogged() => bearerUser is not null || Storage.Get(SessionUserData) is not null;
 
     public Model User()
