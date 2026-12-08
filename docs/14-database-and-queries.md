@@ -74,9 +74,9 @@ var total = Product.Select().Where("agency_id", 2).Count();
 | `WithLimit(offset: 10)` | the unbounded limit of the engine: `-1`, `ALL`, `18446744073709551615` |
 | `Delete(...).WithLimit(n)` | goes through `rowid` (SQLite) or `ctid` (Postgres), which have no `DELETE ... LIMIT` |
 
-`Fetch()`, `First()`, `ToBunch()` and `Chunk()` read a select; `Execute()` runs a write and
-answers the number of rows written. `Query.Select("table")` reads `Row` models, which accept any
-column.
+`Fetch()`, `First()`, `ToBunch()` and `Chunk()` read a select, and `Chunk(size)` refuses a size
+below 1; `Execute()` runs a write and answers the number of rows written. `Query.Select("table")`
+reads `Row` models, which accept any column.
 
 ## Engines
 

@@ -375,6 +375,7 @@ public sealed class Query<TModel> : Query where TModel : Model
     public void Chunk(int size, Action<IReadOnlyList<TModel>> callback, Database? database = null)
     {
         AssertSelect(nameof(Chunk));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);
         database ??= Database.Instance;
 
         var count = Limitless().Count(database);
@@ -385,6 +386,7 @@ public sealed class Query<TModel> : Query where TModel : Model
     public async Task ChunkAsync(int size, Func<IReadOnlyList<TModel>, Task> callback, Database? database = null, CancellationToken cancellation = default)
     {
         AssertSelect(nameof(Chunk));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);
         database ??= Database.Instance;
 
         var count = await Limitless().CountAsync(database, cancellation);

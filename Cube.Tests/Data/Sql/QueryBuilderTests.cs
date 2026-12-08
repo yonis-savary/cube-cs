@@ -216,6 +216,13 @@ public sealed class QueryBuilderTests
     }
 
     [Fact]
+    public async Task RefusesToReadChunksOfNoRow()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Query.Select("product").Chunk(0, _ => { }));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Query.Select("product").ChunkAsync(-1, _ => Task.CompletedTask, cancellation: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public void QuotesIdentifiersByDoublingTheDelimiter()
     {
         Assert.Equal("`odd``name`", MySql.Quote("odd`name"));
