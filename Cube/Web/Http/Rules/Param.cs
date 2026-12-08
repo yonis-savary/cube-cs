@@ -51,10 +51,14 @@ public sealed partial class Param : Rule<Param>
             .WithValueCondition(value => value is string text && MailAddress.TryCreate(text, out var address) && address.Address == text, "{key} must be an email, got {value}")
             .WithMetadata(Type("email"));
 
-    public static Param Url(bool nullable = false) =>
-        new Param(nullable)
-            .WithValueCondition(value => value is string text && UrlPattern().IsMatch(text), "{key} must be an URL, got {value}")
+    public static Param Url(bool nullable = false, IEnumerable<string>? schemes = null)
+    {
+        string[] accepted = [.. schemes ?? ["http", "https"]];
+
+        return new Param(nullable)
+            .WithValueCondition(value => value is string text && IsUrl(text, accepted), $"{{key}} must be an URL ({string.Join(", ", accepted)}), got {{value}}")
             .WithMetadata(Type("string"));
+    }
 
     public static Param Uuid(bool nullable = false) =>
         new Param(nullable)
@@ -184,6 +188,18 @@ public sealed partial class Param : Rule<Param>
     static bool IsDate(string text) =>
         DatePattern().IsMatch(text) && DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
+    static bool IsUrl(string text, string[] schemes)
+    {
+        if (!UrlPattern().IsMatch(text))
+            return false;
+
+        var scheme = SchemePattern().Match(text) is { Success: true } match ? match.Groups[1].Value : null;
+
+        // Read without a scheme as http, so that a "javascript:" prefix cannot pass for a host
+        return Uri.TryCreate(scheme is null ? $"http://{text}" : text, UriKind.Absolute, out _)
+            && (scheme is null || schemes.Contains(scheme, StringComparer.OrdinalIgnoreCase));
+    }
+
     static bool IsDatetime(string text)
     {
         var match = DatetimePattern().Match(text) is { Success: true } plain ? plain : Rfc3339Pattern().Match(text);
@@ -217,4 +233,7 @@ public sealed partial class Param : Rule<Param>
     // An optional scheme, a host with a dot and a top-level domain, then an optional path and query
     [GeneratedRegex(@"^(.+?:\/\/)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_\+.~#?&\/=]*)$")]
     private static partial Regex UrlPattern();
+
+    [GeneratedRegex(@"^([a-zA-Z][a-zA-Z0-9+.\-]*):\/\/")]
+    private static partial Regex SchemePattern();
 }

@@ -86,6 +86,10 @@ public class ParamTests
         Assert.Equal("example.org/path?x=1", Valid(Param.Url(), "example.org/path?x=1"));
         Assert.Equal("https://example.org", Valid(Param.Url(), "https://example.org"));
         Assert.StartsWith("field must be an URL", Error(Param.Url(), "not a url"));
+        Assert.StartsWith("field must be an URL (http, https)", Error(Param.Url(), "javascript://example.com/%0Aalert(1)"));
+        Assert.StartsWith("field must be an URL", Error(Param.Url(), "javascript:document.cookie"));
+        Assert.Equal("ftp://files.example.org/catalog.pdf", Valid(Param.Url(schemes: ["ftp"]), "ftp://files.example.org/catalog.pdf"));
+        Assert.StartsWith("field must be an URL (ftp)", Error(Param.Url(schemes: ["ftp"]), "https://example.org"));
         Assert.Equal("0B8E4C39-1F7B-4A8E-9C61-1D9E2A1F0B3C", Valid(Param.Uuid(), "0B8E4C39-1F7B-4A8E-9C61-1D9E2A1F0B3C"));
         Assert.StartsWith("field must be an UUID", Error(Param.Uuid(), "1234"));
     }
