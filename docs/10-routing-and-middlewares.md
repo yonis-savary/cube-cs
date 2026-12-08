@@ -121,7 +121,7 @@ new RouterConfiguration(trustedProxies: ["10.0.0.0/8", "fd00::/8", "192.168.1.10
 
 | Element | Options |
 |---|---|
-| `RouterConfiguration` | `loadControllers` (true), `apis`, `commonMiddlewares`, `commonPrefix` ("/"), `securityHeaders` |
+| `RouterConfiguration` | `loadControllers` (true), `apis`, `commonMiddlewares`, `commonPrefix` ("/"), `securityHeaders`, `trustedProxies`, `maxBodySize` (4 MiB, see [Request body](./11-requests-and-validation.md#request-body)) |
 | `CorsConfiguration` | `allowedOrigins` (`CORS_ALLOWED_ORIGINS`), `allowHeaders`, `allowCredentials`, `maxAge` (86400) |
 
 [← Commands](./09-commands.md) · [Contents](./README.md) · [Requests and validation →](./11-requests-and-validation.md)

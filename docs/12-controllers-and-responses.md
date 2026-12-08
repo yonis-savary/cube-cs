@@ -29,7 +29,9 @@ Every response carries `X-Content-Type-Options: nosniff` and the `securityHeader
 
 A `WebApi` listed in `RouterConfiguration.Apis` is asked before the routes: `Handle(request)`
 answers a `Response`, `ClaimRoute(request)` picks a `Route`, and both run behind the common
-middlewares. `Controller` is a `WebApi` that must declare routes.
+middlewares. `Controller` is a `WebApi` that must declare routes. `Handle` receives the request
+before its body is read: `await request.LoadBodyAsync()` before reading `Body`, `Post` or
+`Uploads` there.
 
 ## Files
 

@@ -55,7 +55,12 @@ public sealed class UploadTests : IDisposable
         context.Request.ContentType = form.Headers.ContentType!.ToString();
         context.Request.Body = new MemoryStream(await form.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
 
-        return await TemporaryFiles.WithInstanceAsync(temporaryFiles, () => Request.FromHttpContext(context));
+        return await TemporaryFiles.WithInstanceAsync(temporaryFiles, async () =>
+        {
+            var request = await Request.FromHttpContext(context);
+            await request.LoadBodyAsync();
+            return request;
+        });
     }
 
     [Fact]

@@ -9,8 +9,11 @@ public sealed class RouterConfiguration(
     IEnumerable<Type>? commonMiddlewares = null,
     string commonPrefix = "/",
     IReadOnlyDictionary<string, string>? securityHeaders = null,
-    IEnumerable<string>? trustedProxies = null) : ConfigurationElement<RouterConfiguration>
+    IEnumerable<string>? trustedProxies = null,
+    long maxBodySize = RouterConfiguration.DefaultMaxBodySize) : ConfigurationElement<RouterConfiguration>
 {
+    public const long DefaultMaxBodySize = 4 * 1024 * 1024;
+
     public bool LoadControllers { get; } = loadControllers;
 
     public IReadOnlyList<WebApi> Apis { get; } = [.. apis ?? []];
@@ -22,6 +25,10 @@ public sealed class RouterConfiguration(
     public IReadOnlyDictionary<string, string> SecurityHeaders { get; } = securityHeaders ?? new Dictionary<string, string>();
 
     public IReadOnlyList<IPNetwork> TrustedProxies { get; } = [.. (trustedProxies ?? []).Select(ToNetwork)];
+
+    public long MaxBodySize { get; } = maxBodySize > 0
+        ? maxBodySize
+        : throw new ArgumentOutOfRangeException(nameof(maxBodySize), maxBodySize, "The maximum body size must be a positive number of bytes");
 
     public bool IsTrustedProxy(string address) =>
         IPAddress.TryParse(address, out var parsed) && TrustedProxies.Any(network => network.Contains(parsed));

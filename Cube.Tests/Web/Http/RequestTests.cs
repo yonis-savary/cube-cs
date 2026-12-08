@@ -2,6 +2,7 @@ using System.Text;
 using Cube.Core.Exceptions;
 using Cube.Web.Http;
 using Cube.Web.Http.Rules;
+using Cube.Web.Routing;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 
@@ -197,6 +198,7 @@ public class RequestTests
         context.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback;
 
         var request = await Request.FromHttpContext(context);
+        await request.LoadBodyAsync();
 
         Assert.Equal("/files/a%2Fb", request.Path);
         Assert.Equal("2", request.Query["page"]);
@@ -217,8 +219,55 @@ public class RequestTests
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("""{"name":"Lamp"}"""));
 
         var request = await Request.FromHttpContext(context);
+        await request.LoadBodyAsync();
 
         Assert.Equal("/products", request.Path);
         Assert.Equal("Lamp", request.Post["name"]);
+    }
+
+    static DefaultHttpContext JsonContext(string path, string json)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Method = "POST";
+        context.Request.Path = path;
+        context.Request.ContentType = "application/json";
+        context.Request.ContentLength = Encoding.UTF8.GetByteCount(json);
+        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        return context;
+    }
+
+    [Fact]
+    public async Task TheBodyIsReadOnlyOnceLoaded()
+    {
+        var request = await Request.FromHttpContext(JsonContext("/products", """{"name":"Lamp"}"""));
+
+        Assert.False(request.IsBodyLoaded);
+        Assert.Throws<InvalidOperationException>(() => request.Body);
+        Assert.Throws<InvalidOperationException>(() => request.Post);
+    }
+
+    [Fact]
+    public async Task ABodyOverTheLimitIsRefused()
+    {
+        var request = await Request.FromHttpContext(JsonContext("/products", """{"name":"Lamp"}"""));
+
+        var refused = await Assert.ThrowsAsync<ResponseException>(() => request.LoadBodyAsync(maxBodySize: 4));
+
+        Assert.Equal(StatusCode.ContentTooLarge, refused.Response.Status);
+    }
+
+    [Fact]
+    public async Task TheRouterReadsTheBodyOfAMatchedRouteOnly()
+    {
+        var router = new Router(new RouterConfiguration(loadControllers: false, maxBodySize: 64));
+        router.AddRoutes(Route.Post("/products", (Request request) => Response.Text((string)request.Post["name"]!)));
+        var matched = await Request.FromHttpContext(JsonContext("/products", """{"name":"Lamp"}"""));
+        var unmatched = await Request.FromHttpContext(JsonContext("/nowhere", """{"name":"Lamp"}"""));
+        var tooLarge = await Request.FromHttpContext(JsonContext("/products", $$"""{"name":"{{new string('a', 100)}}"}"""));
+
+        Assert.Equal("Lamp", (await router.Route(matched)).Body);
+        Assert.Equal(StatusCode.NotFound, (await router.Route(unmatched)).Status);
+        Assert.False(unmatched.IsBodyLoaded);
+        Assert.Equal(StatusCode.ContentTooLarge, (await router.Route(tooLarge)).Status);
     }
 }

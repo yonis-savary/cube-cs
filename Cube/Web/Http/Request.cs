@@ -19,6 +19,11 @@ public class Request
 
     IReadOnlyDictionary<string, string> headers = NoStrings;
     ValidationReturn? validation;
+    PendingBody? pendingBody;
+    byte[] rawBody = [];
+    string? body;
+    IReadOnlyDictionary<string, object?>? post;
+    IReadOnlyList<Upload> uploads = NoUploads;
 
     public Request(
         string method = "GET",
@@ -39,18 +44,14 @@ public class Request
         Method = method.ToUpperInvariant();
         Path = NormalizePath(queryStart < 0 ? path : path[..queryStart]);
         Query = Normalize(Merge(parsedQuery, query ?? NoValues));
-        Post = Normalize(post ?? NoValues);
+        this.post = post is { Count: > 0 } ? Normalize(post) : null;
         this.headers = new Dictionary<string, string>(headers ?? NoStrings, StringComparer.OrdinalIgnoreCase);
-        Body = body;
-        RawBody = rawBody ?? Encoding.UTF8.GetBytes(body);
+        this.body = body;
+        this.rawBody = rawBody ?? Encoding.UTF8.GetBytes(body);
         Ip = ip;
         Cookies = cookies ?? NoStrings;
-        Uploads = [.. uploads ?? NoUploads];
+        this.uploads = [.. uploads ?? NoUploads];
         Scheme = scheme.ToLowerInvariant();
-
-        var decodesJsonBody = IsJson && body != "" && Post.Count == 0;
-        if (decodesJsonBody && GetJson() is IReadOnlyDictionary<string, object?> decoded)
-            Post = decoded;
     }
 
     public string Method { get; private set; }
@@ -59,19 +60,21 @@ public class Request
 
     public IReadOnlyDictionary<string, object?> Query { get; private set; }
 
-    public IReadOnlyDictionary<string, object?> Post { get; private set; }
+    public IReadOnlyDictionary<string, object?> Post => post ??= DecodePost();
 
     public IReadOnlyDictionary<string, string> Headers => headers;
 
-    public string Body { get; private set; }
+    public string Body => body ??= Encoding.UTF8.GetString(RawBody);
 
-    public byte[] RawBody { get; private set; }
+    public byte[] RawBody => pendingBody is null ? rawBody : throw BodyNotLoaded();
+
+    public bool IsBodyLoaded => pendingBody is null;
 
     public string? Ip { get; private set; }
 
     public IReadOnlyDictionary<string, string> Cookies { get; private set; }
 
-    public IReadOnlyList<Upload> Uploads { get; private set; }
+    public IReadOnlyList<Upload> Uploads => pendingBody is null ? uploads : throw BodyNotLoaded();
 
     public string Scheme { get; private set; }
 
@@ -85,39 +88,68 @@ public class Request
 
     public bool IsJson => IsJsonContentType(GetHeader("Content-Type") ?? "");
 
-    public static async Task<Request> FromHttpContext(HttpContext context)
+    public static Task<Request> FromHttpContext(HttpContext context)
     {
         var http = context.Request;
         var target = context.Features.Get<IHttpRequestFeature>()?.RawTarget is { } raw && raw.StartsWith('/')
             ? raw
             : $"{http.PathBase}{http.Path}{http.QueryString}";
 
-        var isMultipart = http.HasFormContentType && http.ContentType!.Contains("multipart/", StringComparison.OrdinalIgnoreCase);
-        var form = isMultipart ? await http.ReadFormAsync(context.RequestAborted) : null;
-        var post = form is null ? null : FromForm(form);
-        var uploads = form is null ? [] : await UploadsOf(form, context.RequestAborted);
-        using var bodyBytes = new MemoryStream();
-        if (!isMultipart)
-            await http.Body.CopyToAsync(bodyBytes, context.RequestAborted);
-        var rawBody = bodyBytes.ToArray();
-        var body = Encoding.UTF8.GetString(rawBody);
-
-        var isFormEncoded = http.HasFormContentType && !isMultipart;
-        if (isFormEncoded)
-            post = ParseQueryString(body);
-
-        return new Request(
+        var request = new Request(
             http.Method,
             target,
-            post: post,
             headers: http.Headers.ToDictionary(header => header.Key, header => header.Value.ToString()),
-            body: body,
             ip: ToClientAddress(context.Connection.RemoteIpAddress),
             cookies: http.Cookies.ToDictionary(cookie => cookie.Key, cookie => cookie.Value),
-            uploads: uploads,
-            scheme: http.Scheme,
-            rawBody: rawBody);
+            scheme: http.Scheme);
+        request.body = null;
+        request.pendingBody = new PendingBody(maxBodySize => ReadBody(context, maxBodySize));
+        return Task.FromResult(request);
     }
+
+    public async Task LoadBodyAsync(long? maxBodySize = null)
+    {
+        if (pendingBody is not { } pending)
+            return;
+
+        var loaded = await pending.Read(maxBodySize ?? RouterConfiguration.Resolve().MaxBodySize);
+        rawBody = loaded.RawBody;
+        post = loaded.Post;
+        uploads = loaded.Uploads;
+        pendingBody = null;
+    }
+
+    static async Task<LoadedBody> ReadBody(HttpContext context, long maxBodySize)
+    {
+        var http = context.Request;
+        if (http.ContentLength > maxBodySize)
+            throw TooLarge(maxBodySize);
+        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+            limit.MaxRequestBodySize = maxBodySize;
+
+        try
+        {
+            var isMultipart = http.HasFormContentType && http.ContentType!.Contains("multipart/", StringComparison.OrdinalIgnoreCase);
+            if (isMultipart)
+            {
+                var form = await http.ReadFormAsync(context.RequestAborted);
+                return new LoadedBody([], Normalize(FromForm(form)), await UploadsOf(form, context.RequestAborted));
+            }
+
+            using var bodyBytes = new MemoryStream();
+            await http.Body.CopyToAsync(bodyBytes, context.RequestAborted);
+            var rawBody = bodyBytes.ToArray();
+            var post = http.HasFormContentType ? Normalize(ParseQueryString(Encoding.UTF8.GetString(rawBody))) : null;
+            return new LoadedBody(rawBody, post, NoUploads);
+        }
+        catch (Microsoft.AspNetCore.Http.BadHttpRequestException exception) when (exception.StatusCode == StatusCode.ContentTooLarge)
+        {
+            throw TooLarge(maxBodySize);
+        }
+    }
+
+    static ResponseException TooLarge(long maxBodySize) =>
+        new(Response.Text($"The request body exceeds the limit of {maxBodySize} bytes", StatusCode.ContentTooLarge));
 
     public static TRequest FromRequest<TRequest>(Request source) where TRequest : Request, new() =>
         (TRequest)FromRequest(typeof(TRequest), source);
@@ -133,13 +165,14 @@ public class Request
         request.Method = source.Method;
         request.Path = source.Path;
         request.Query = source.Query;
-        request.Post = source.Post;
+        request.post = source.post;
         request.headers = source.headers;
-        request.Body = source.Body;
-        request.RawBody = source.RawBody;
+        request.body = source.body;
+        request.rawBody = source.rawBody;
+        request.pendingBody = source.pendingBody;
         request.Ip = source.Ip;
         request.Cookies = source.Cookies;
-        request.Uploads = source.Uploads;
+        request.uploads = source.uploads;
         request.Scheme = source.Scheme;
         request.Route = source.Route;
         request.SlugValues = source.SlugValues;
@@ -277,6 +310,17 @@ public class Request
                 group => rules.GetValueOrDefault(group.Key) is ArrayParam || group.Count() > 1 ? (object?)group.ToList() : group.First());
     }
 
+    IReadOnlyDictionary<string, object?> DecodePost()
+    {
+        if (!IsJson || Body == "")
+            return NoValues;
+
+        return GetJson() as IReadOnlyDictionary<string, object?> ?? NoValues;
+    }
+
+    InvalidOperationException BodyNotLoaded() =>
+        new($"The body of [{Method} {Path}] is not read yet: await LoadBodyAsync() first, as the router does once a route matches");
+
     static async Task<IReadOnlyList<Upload>> UploadsOf(IFormCollection form, CancellationToken cancellation)
     {
         var uploads = new List<Upload>();
@@ -334,4 +378,19 @@ public class Request
         },
         _ => value,
     };
+
+    sealed record LoadedBody(byte[] RawBody, IReadOnlyDictionary<string, object?>? Post, IReadOnlyList<Upload> Uploads);
+
+    // Shared by the typed copies of a request: the HTTP body stream can only be read once
+    sealed class PendingBody(Func<long, Task<LoadedBody>> read)
+    {
+        readonly Lock readLock = new();
+        Task<LoadedBody>? reading;
+
+        public Task<LoadedBody> Read(long maxBodySize)
+        {
+            lock (readLock)
+                return reading ??= read(maxBodySize);
+        }
+    }
 }

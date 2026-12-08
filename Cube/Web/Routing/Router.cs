@@ -149,6 +149,7 @@ public sealed class Router : Component<Router>
             if (api.ClaimRoute(request) is { } route)
             {
                 request.SlugValues = route.MatchPath(request.Path) ?? new Dictionary<string, string>();
+                await request.LoadBodyAsync(configuration.MaxBodySize);
                 return await WithCommonMiddlewares(claimed => route.Invoke(claimed, injector), request);
             }
 
@@ -170,6 +171,7 @@ public sealed class Router : Component<Router>
     {
         try
         {
+            await request.LoadBodyAsync(configuration.MaxBodySize);
             return await route.Invoke(request, injector);
         }
         catch (ResponseException exception)

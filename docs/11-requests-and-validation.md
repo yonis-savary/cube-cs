@@ -63,6 +63,20 @@ Param.String().WithStep(ValidationStep.Checker(
     "{key} must be a known coupon, got {value}"));
 ```
 
+## Request body
+
+cube-cs reads the body of an HTTP request only once a route matches, just before its middlewares
+run: a request that ends in `404` never pays for its body. A body larger than
+`RouterConfiguration.MaxBodySize` answers `413`, before the handler runs:
+
+```csharp
+new RouterConfiguration(maxBodySize: 50 * 1024 * 1024);   // 4 MiB by default, uploads included
+```
+
+Reading `Body`, `RawBody`, `Post` or `Uploads` before that throws; `await request.LoadBodyAsync()`
+reads it, and `IsBodyLoaded` tells whether it is read. A `Request` you build yourself, in a test,
+holds its body already.
+
 ## Uploads
 
 A multipart form gives its files as `Upload`s, written to temporary files that are deleted when the
