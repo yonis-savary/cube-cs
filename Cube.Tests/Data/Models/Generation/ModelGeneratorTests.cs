@@ -105,6 +105,39 @@ public sealed class ModelGeneratorTests(TestDatabases databases) : IClassFixture
         Assert.DoesNotContain(ModelGenerator.Generate("App.Models", database), model => model.Table == "__cube_migration");
     }
 
+    [Theory]
+    [InlineData("X:Model<X>,IModelDescriptor{static X(){System.Environment.Exit(1);}}")]
+    [InlineData("../../escaped")]
+    [InlineData("2fa_code")]
+    public void RefusesATableNameThatIsNotACSharpIdentifier(string table)
+    {
+        var database = databases.Get(DatabaseDrivers.Sqlite);
+        database.Exec($"CREATE TABLE {database.Builder.Quote(table)} (id INTEGER PRIMARY KEY AUTOINCREMENT)");
+        var directory = Path.Combine(Path.GetTempPath(), $"cube-{Guid.NewGuid():N}", "Models");
+        try
+        {
+            var exception = Assert.Throws<InvalidOperationException>(() => ModelGenerator.GenerateInto(directory, "App.Models", database));
+
+            Assert.Contains($"[{table}]", exception.Message);
+            Assert.False(Directory.Exists(Path.GetDirectoryName(directory)));
+        }
+        finally
+        {
+            if (Directory.Exists(Path.GetDirectoryName(directory)))
+                Directory.Delete(Path.GetDirectoryName(directory)!, true);
+        }
+    }
+
+    [Fact]
+    public void RefusesAColumnNameThatIsNotACSharpIdentifier()
+    {
+        var database = databases.Get(DatabaseDrivers.Sqlite);
+        database.Exec("CREATE TABLE ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, amount$ INTEGER)");
+
+        var exception = Assert.Throws<InvalidOperationException>(() => ModelGenerator.Generate("App.Models", database));
+        Assert.Contains("[amount$]", exception.Message);
+    }
+
     [Fact]
     public void WritesOneFilePerModel()
     {

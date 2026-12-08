@@ -216,5 +216,8 @@ public partial class Product : Model<Product>, IModelDescriptor
   `data` column gives `DataValue`), `Relation` for a relation.
 - The migration table is left out. The generator reads lengths, decimal precisions, defaults
   (literals and expressions), generated columns and the `ON DELETE` of foreign keys.
+- **A table or column name that is not a C# identifier is refused** (letters, digits and `_`, not
+  starting with a digit): it would become a class, property and file name, so a crafted name
+  could inject code or write outside the directory. The generator throws before writing any file.
 
 [← Migrations](./15-migrations.md) · [Contents](./README.md) · [Factories and resources →](./17-factories-and-resources.md)

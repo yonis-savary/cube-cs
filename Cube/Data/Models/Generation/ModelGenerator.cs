@@ -1,18 +1,24 @@
+using System.Text.RegularExpressions;
 using Cube.Data.Models.Generation.Adapters;
 using Cube.Data.Sql;
 using Cube.Data.Sql.Migrations;
 
 namespace Cube.Data.Models.Generation;
 
-public static class ModelGenerator
+public static partial class ModelGenerator
 {
     public static IReadOnlyList<string> GenerateInto(string directory, string @namespace, Database? database = null)
     {
-        Directory.CreateDirectory(directory);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        var models = Generate(@namespace, database);
+        Directory.CreateDirectory(root);
 
-        return [.. Generate(@namespace, database).Select(model =>
+        return [.. models.Select(model =>
         {
-            var path = Path.Combine(directory, model.FileName);
+            var path = Path.GetFullPath(Path.Combine(root, model.FileName));
+            if (Path.GetDirectoryName(path) != root)
+                throw new InvalidOperationException($"The model of table [{model.Table}] would be written to [{path}], outside the [{root}] directory");
+
             File.WriteAllText(path, model.Content);
             return path;
         })];
@@ -24,12 +30,29 @@ public static class ModelGenerator
         var migrationTable = MigrationManagerConfiguration.Resolve().TableName;
 
         var tables = DatabaseAdapter.ForDatabase(database).ReadTables().Where(table => table.Name != migrationTable).ToList();
+        tables.ForEach(AssertGeneratable);
         var classNames = tables.ToDictionary(table => table.Name, table => ModelSource.ToClassName(table.Name));
 
         return [.. tables.Select(table => new GeneratedModel(
             table.Name,
             classNames[table.Name],
             new ModelSource(table, @namespace, classNames, GetRelations(table, tables, classNames)).ToString()))];
+    }
+
+    // Table and column names become C# class, property and file names: anything else could inject code or escape the directory
+    static void AssertGeneratable(TableSchema table)
+    {
+        AssertIdentifier(table.Name, table.Name, "its name");
+        foreach (var field in table.Fields)
+            AssertIdentifier(table.Name, field.Name, "its column");
+        foreach (var foreignKey in table.ForeignKeys)
+            AssertIdentifier(table.Name, foreignKey.Column, "its foreign key column");
+    }
+
+    static void AssertIdentifier(string table, string name, string role)
+    {
+        if (!GeneratableName().IsMatch(name))
+            throw new InvalidOperationException($"Cannot generate a model for table [{table}]: {role} [{name}] must match {GeneratableName()} to become a C# name");
     }
 
     // Relation names are the ones Cube PHP generates, so that a ported application answers the same JSON
@@ -77,4 +100,7 @@ public static class ModelGenerator
 
         return name;
     }
+
+    [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_]*$")]
+    private static partial Regex GeneratableName();
 }
