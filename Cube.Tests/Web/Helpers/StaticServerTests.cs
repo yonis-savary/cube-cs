@@ -47,6 +47,13 @@ public sealed class StaticServerTests : IDisposable
     public async Task AnUnsecuredServerServesDotFiles() =>
         Assert.Equal(StatusCode.Ok, (await Route("/.env", secure: false)).Status);
 
+    [Theory]
+    [InlineData("/../secret.txt")]
+    [InlineData("/%2e%2e/secret.txt")]
+    [InlineData("/..%2Fsecret.txt")]
+    public async Task AnUnsecuredServerStillRefusesPathsLeavingItsDirectory(string path) =>
+        Assert.Equal(StatusCode.NotFound, (await Route(path, secure: false)).Status);
+
     [Fact]
     public async Task WithoutIndexTheRootIsNotServed() =>
         Assert.Equal(StatusCode.NotFound, (await Route("/", supportsIndex: false)).Status);

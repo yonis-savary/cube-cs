@@ -37,7 +37,7 @@ public class StaticServer : WebApi
         var path = Uri.UnescapeDataString(request.Path);
         var target = Path.GetFullPath(Path.Join(Directory, path));
 
-        if (IsSecure && (IsPathDangerous(target) || IsPathPrivate(path)))
+        if (IsPathDangerous(target) || (IsSecure && IsPathPrivate(path)))
             return null;
         if (File.Exists(target))
             return Response.File(target);
