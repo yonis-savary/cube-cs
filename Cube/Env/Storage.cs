@@ -9,7 +9,7 @@ public sealed class Storage : Component<Storage>, IHasDefaultInstance<Storage>
     public Storage(string root)
     {
         Root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
-        Directory.CreateDirectory(Root);
+        OwnerOnlyFiles.CreateDirectory(Root);
     }
 
     public string Root { get; }
@@ -51,22 +51,24 @@ public sealed class Storage : Component<Storage>, IHasDefaultInstance<Storage>
     public void Write(string path, byte[] content)
     {
         var target = GetPath(path);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.WriteAllBytes(target, content);
+        OwnerOnlyFiles.CreateDirectory(Path.GetDirectoryName(target)!);
+        using var file = OwnerOnlyFiles.Open(target, FileMode.Create);
+        file.Write(content);
     }
 
     public void Append(string path, string content)
     {
         var target = GetPath(path);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.AppendAllText(target, content);
+        OwnerOnlyFiles.CreateDirectory(Path.GetDirectoryName(target)!);
+        using var file = OwnerOnlyFiles.Open(target, FileMode.Append);
+        file.Write(Encoding.UTF8.GetBytes(content));
     }
 
     public string Read(string path) => File.ReadAllText(GetPath(path));
 
     public byte[] ReadBytes(string path) => File.ReadAllBytes(GetPath(path));
 
-    public string MakeDirectory(string path) => Directory.CreateDirectory(GetPath(path)).FullName;
+    public string MakeDirectory(string path) => OwnerOnlyFiles.CreateDirectory(GetPath(path)).FullName;
 
     public bool Exists(string path) => IsFile(path) || IsDirectory(path);
 

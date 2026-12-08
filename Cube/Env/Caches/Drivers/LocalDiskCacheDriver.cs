@@ -76,7 +76,7 @@ public sealed class LocalDiskCacheDriver(Storage? storage = null) : ICacheDriver
     {
         var file = FileOf(entry.Key);
         var temporary = $"{file}.{Guid.NewGuid():N}.tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(entry));
+        Storage.Write(temporary, JsonSerializer.Serialize(entry));
         File.Move(temporary, file, overwrite: true);
     }
 

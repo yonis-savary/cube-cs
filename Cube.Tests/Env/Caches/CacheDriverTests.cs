@@ -1,4 +1,6 @@
+using System.Runtime.Versioning;
 using Cube.Env.Caches;
+using Cube.Env.Caches.Drivers;
 
 namespace Cube.Tests.Env.Caches;
 
@@ -88,5 +90,17 @@ public sealed class CacheDriverTests
         cacheDriver.Set("name", "\"Ada\"", Cache.DefaultTimeToLive);
 
         Assert.Contains("[name]", Assert.Throws<InvalidOperationException>(() => cacheDriver.Increment("name", 1, Cache.DefaultTimeToLive)).Message);
+    }
+
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void ADiskEntryIsReadableByItsOwnerOnly()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix permissions only");
+        var cacheDriver = (LocalDiskCacheDriver)TestCaches.Create("disk");
+
+        cacheDriver.Set("invoice:42", "\"paid\"", Cache.DefaultTimeToLive);
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Assert.Single(cacheDriver.Storage.Files())));
     }
 }

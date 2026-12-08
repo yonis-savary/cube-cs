@@ -10,7 +10,7 @@ public sealed class TemporaryFiles : Component<TemporaryFiles>, IDisposable
     public string Create(string prefix = "cube-")
     {
         var path = Path.Combine(Path.GetTempPath(), $"{prefix}{Guid.NewGuid():N}");
-        File.Create(path).Dispose();
+        OwnerOnlyFiles.Open(path, FileMode.CreateNew).Dispose();
 
         lock (pathsLock)
             paths.Add(path);
