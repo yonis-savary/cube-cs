@@ -38,7 +38,7 @@ public class CompositeParamTests
             ("managers", new List<object?> { Object(("email", "ada@example.org")), Object(("email", "bad")) })));
 
         Assert.Equal(
-            """{"name":["name cannot be null"],"price_dollar":["price_dollar must be a float, got abc"],"managers":{"1":{"email":["email must be an email, got bad"]}}}""",
+            """{"name":["name cannot be null"],"price_dollar":["price_dollar must be a float"],"managers":{"1":{"email":["email must be an email"]}}}""",
             JsonSerializer.Serialize(result.ToErrors()));
     }
 
@@ -75,7 +75,7 @@ public class CompositeParamTests
     [Fact]
     public void ObjectRefusesOtherShapesAndReadsNullAsEmpty()
     {
-        Assert.Equal(["request must be an object, got [1]"], ProductRule().Validate(new List<object?> { 1L }, "request").Messages);
+        Assert.Equal(["request must be an object"], ProductRule().Validate(new List<object?> { 1L }, "request").Messages);
         Assert.True(ProductRule().Validate(null).Children.ContainsKey("name"));
         Assert.Null(Param.Object(nullable: true).Validate(null).Result);
     }
@@ -107,8 +107,8 @@ public class CompositeParamTests
 
         Assert.Equal(new List<object?> { 1L, 2L }, rule.Validate(new List<object?> { "1", 2L }).Result);
         Assert.Equal(["tags must be an array with a maximum of 2 items"], rule.Validate(new List<object?> { 1L, 2L, 3L }, "tags").Messages);
-        Assert.Equal(["tags.1 must be an integer, got x"], rule.Validate(new List<object?> { 1L, "x" }, "tags").Children["1"].Messages);
-        Assert.Equal(["tags must be a list, got abc"], rule.Validate("abc", "tags").Messages);
+        Assert.Equal(["tags.1 must be an integer"], rule.Validate(new List<object?> { 1L, "x" }, "tags").Children["1"].Messages);
+        Assert.Equal(["tags must be a list"], rule.Validate("abc", "tags").Messages);
         Assert.Equal(["tags cannot be null"], rule.Validate(null, "tags").Messages);
         Assert.True(Param.Array(Param.Integer(), nullable: true).Validate(null).IsValid);
         Assert.False(Param.Array(Param.Integer()).MinSize(1).Validate(new List<object?>()).IsValid);
@@ -121,7 +121,7 @@ public class CompositeParamTests
         var rule = Param.AnyKeyObject(Param.Integer());
 
         Assert.Equal(Object(("fr", 1L), ("en", 2L)), rule.Validate(Object(("fr", "1"), ("en", 2L))).Result);
-        Assert.Equal(["en must be an integer, got x"], rule.Validate(Object(("fr", 1L), ("en", "x"))).Children["en"].Messages);
+        Assert.Equal(["en must be an integer"], rule.Validate(Object(("fr", 1L), ("en", "x"))).Children["en"].Messages);
     }
 
     [Fact]

@@ -4,7 +4,7 @@ namespace Cube.Web.Http.Rules;
 
 public sealed class ArrayParam : Rule<ArrayParam>
 {
-    readonly List<ValidationStep> shape = [ValidationStep.Checker(value => value is IReadOnlyList<object?>, "{key} must be a list, got {value}")];
+    readonly List<ValidationStep> shape = [ValidationStep.Checker(value => value is IReadOnlyList<object?>, "{key} must be a list")];
 
     public ArrayParam(Rule childRule, bool nullable = false)
     {

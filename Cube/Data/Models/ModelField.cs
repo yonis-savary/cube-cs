@@ -244,7 +244,7 @@ public sealed class ModelField(string name)
             FieldType.Float => Param.Float(nullable),
             FieldType.Boolean => Param.Boolean(nullable),
             FieldType.Decimal => Param.String(true, nullable)
-                .WithValueCondition(value => decimal.TryParse((string)value!, NumberStyles.Number, CultureInfo.InvariantCulture, out _), "{key} must be a decimal number, got {value}"),
+                .WithValueCondition(value => decimal.TryParse((string)value!, NumberStyles.Number, CultureInfo.InvariantCulture, out _), "{key} must be a decimal number"),
             FieldType.Date => Param.Date(nullable),
             FieldType.Datetime or FieldType.Timestamp => Param.Datetime(nullable),
             FieldType.Json or FieldType.Jsonb => new Param(nullable).WithMetadata(new Dictionary<string, object?> { [Rule.MetaType] = "any" }),

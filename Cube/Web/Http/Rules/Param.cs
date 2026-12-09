@@ -29,20 +29,20 @@ public sealed partial class Param : Rule<Param>
 
     public static Param Integer(bool nullable = false) =>
         Typed(nullable)
-            .WithValueCondition(value => ToInteger(value) is not null, "{key} must be an integer, got {value}")
+            .WithValueCondition(value => ToInteger(value) is not null, "{key} must be an integer")
             .WithValueTransformer(value => ToInteger(value))
             .WithMetadata(Type("integer"));
 
     public static Param Float(bool nullable = false) =>
         Typed(nullable)
-            .WithValueCondition(value => ToFloat(value) is not null, "{key} must be a float, got {value}")
+            .WithValueCondition(value => ToFloat(value) is not null, "{key} must be a float")
             .WithValueTransformer(value => ToFloat(value))
             .WithMetadata(Type("float"));
 
     public static Param String(bool trim = true, bool nullable = false)
     {
         var rule = new Param(nullable)
-            .WithValueCondition(IsScalar, "{key} must be a string, got {value}")
+            .WithValueCondition(IsScalar, "{key} must be a string")
             .WithValueTransformer(value => ValidationStep.Describe(value));
 
         if (trim)
@@ -53,13 +53,13 @@ public sealed partial class Param : Rule<Param>
 
     public static Param Boolean(bool nullable = false) =>
         Typed(nullable)
-            .WithValueCondition(value => ToBoolean(value) is not null, "{key} must be a boolean, got {value}")
+            .WithValueCondition(value => ToBoolean(value) is not null, "{key} must be a boolean")
             .WithValueTransformer(ToBoolean)
             .WithMetadata(Type("boolean"));
 
     public static Param Email(bool nullable = false) =>
         new Param(nullable)
-            .WithValueCondition(value => value is string text && MailAddress.TryCreate(text, out var address) && address.Address == text, "{key} must be an email, got {value}")
+            .WithValueCondition(value => value is string text && MailAddress.TryCreate(text, out var address) && address.Address == text, "{key} must be an email")
             .WithMetadata(Type("email"));
 
     public static Param Url(bool nullable = false, IEnumerable<string>? schemes = null)
@@ -67,18 +67,18 @@ public sealed partial class Param : Rule<Param>
         string[] accepted = [.. schemes ?? ["http", "https"]];
 
         return new Param(nullable)
-            .WithValueCondition(value => value is string text && IsUrl(text, accepted), $"{{key}} must be an URL ({string.Join(", ", accepted)}), got {{value}}")
+            .WithValueCondition(value => value is string text && IsUrl(text, accepted), $"{{key}} must be an URL ({string.Join(", ", accepted)})")
             .WithMetadata(Type("string"));
     }
 
     public static Param Uuid(bool nullable = false) =>
         Typed(nullable)
-            .WithValueCondition(value => value is string text && UuidPattern().IsMatch(text), "{key} must be an UUID, got [{value}]")
+            .WithValueCondition(value => value is string text && UuidPattern().IsMatch(text), "{key} must be an UUID")
             .WithMetadata(Type("uuid"));
 
     public static Param Date(bool nullable = false) =>
         Typed(nullable)
-            .WithValueCondition(value => value is string text && IsDate(text), "{key} must be a Date (yyyy-mm-dd, an existing day), got [{value}]")
+            .WithValueCondition(value => value is string text && IsDate(text), "{key} must be a Date (yyyy-mm-dd, an existing day)")
             .WithMetadata(Type("date"));
 
     public static Param Datetime(bool nullable = false, bool addTimeIfMissing = false)
@@ -90,7 +90,7 @@ public sealed partial class Param : Rule<Param>
 
         return rule
             .WithValueCondition(value => value is string text && IsDatetime(text),
-                "{key} must be a datetime value (yyyy-mm-dd HH:MM:SS, or RFC 3339 as yyyy-mm-ddTHH:MM:SS+hh:mm, an existing day, HH=00-23, MM=00-59, SS=00-59), got [{value}]")
+                "{key} must be a datetime value (yyyy-mm-dd HH:MM:SS, or RFC 3339 as yyyy-mm-ddTHH:MM:SS+hh:mm, an existing day, HH=00-23, MM=00-59, SS=00-59)")
             .WithMetadata(Type("date-time"));
     }
 
@@ -115,7 +115,7 @@ public sealed partial class Param : Rule<Param>
         rule
             .WithStep(ValidationStep.Checker(
                 async (value, async) => value is null || await FindIn<TModel>(async, keyColumn, value, [], database) is not null,
-                $"{{key}} must be a valid {keyColumn} in table {TModel.Table}, got {{value}}"))
+                $"{{key}} must be a valid {keyColumn} in table {TModel.Table}"))
             .WithMetadata(new Dictionary<string, object?> { [MetaType] = "model", [MetaModel] = typeof(TModel) });
 
     static ValueTask<Data.Models.Model?> FindIn<TModel>(bool async, string keyColumn, object value, IEnumerable<string>? with, Database? database) where TModel : Model<TModel>, IModelDescriptor, new() =>
@@ -132,7 +132,7 @@ public sealed partial class Param : Rule<Param>
         var accepted = values.ToArray();
 
         return WithValueCondition(value => TryConvert<T>(value, out var converted) && accepted.Contains(converted),
-                $"{{key}} must be in values {string.Join(",", accepted)}, got {{value}}")
+                $"{{key}} must be in values {string.Join(",", accepted)}")
             .WithMetadata(new Dictionary<string, object?> { [MetaEnum] = accepted });
     }
 
@@ -144,7 +144,7 @@ public sealed partial class Param : Rule<Param>
         var bounds = canBeEqual ? "can be equal" : "cannot be equal";
 
         return WithValueCondition(value => TryConvert<T>(value, out var converted) && check(converted),
-                $"{{key}} must be between {min} and {max} ({bounds}), got {{value}}")
+                $"{{key}} must be between {min} and {max} ({bounds})")
             .WithMetadata(new Dictionary<string, object?> { [MetaMin] = min, [MetaMax] = max });
     }
 

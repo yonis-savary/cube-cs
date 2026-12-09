@@ -41,7 +41,7 @@ public sealed class ObjectParam : Rule<ObjectParam>
 
         value ??= Empty;
         if (value is not IReadOnlyDictionary<string, object?> values)
-            return await Run(async, [ValidationStep.Checker(_ => false, "{key} must be an object, got {value}")], value, new ValidationReturn(), key);
+            return await Run(async, [ValidationStep.Checker(_ => false, "{key} must be an object")], value, new ValidationReturn(), key);
 
         var result = new ValidationReturn();
         var validated = new Dictionary<string, object?>();

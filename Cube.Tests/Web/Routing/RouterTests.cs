@@ -259,7 +259,7 @@ public class RouterTests
         var invalid = await Send(router, "POST", "/products", json, """{"price_dollar":"abc"}""");
         Assert.False(called);
         Assert.Equal(422, invalid.Status);
-        Assert.Equal("""{"name":["name is required"],"price_dollar":["price_dollar must be a float, got abc"]}""", invalid.Body);
+        Assert.Equal("""{"name":["name is required"],"price_dollar":["price_dollar must be a float"]}""", invalid.Body);
 
         var valid = await Send(router, "POST", "/products", json, """{"name":" Lamp "}""");
         Assert.Equal("\"Lamp\"", valid.Body);

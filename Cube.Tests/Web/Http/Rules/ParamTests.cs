@@ -36,7 +36,7 @@ public class ParamTests
     [InlineData("99999999999999999999")]
     public void IntegerRefusesAnythingElse(object value)
     {
-        Assert.StartsWith("field must be an integer, got", Error(Param.Integer(), value));
+        Assert.StartsWith("field must be an integer", Error(Param.Integer(), value));
     }
 
     [Theory]
@@ -51,8 +51,8 @@ public class ParamTests
     [Fact]
     public void FloatRefusesNonNumbers()
     {
-        Assert.Equal("field must be a float, got abc", Error(Param.Float(), "abc"));
-        Assert.Equal("field must be a float, got NaN", Error(Param.Float(), "NaN"));
+        Assert.Equal("field must be a float", Error(Param.Float(), "abc"));
+        Assert.Equal("field must be a float", Error(Param.Float(), "NaN"));
     }
 
     [Fact]
@@ -112,10 +112,20 @@ public class ParamTests
     }
 
     [Fact]
+    public void AnErrorNeverRepeatsTheValue()
+    {
+        const string secret = "hunter2-is-my-password";
+        Rule[] rules = [Param.Integer(), Param.Email(), Param.Uuid(), Param.Date(), Param.Url(), Param.String().InArray("draft")];
+
+        foreach (var rule in rules)
+            Assert.DoesNotContain(secret, Error(rule, secret));
+    }
+
+    [Fact]
     public void FormatsAreChecked()
     {
         Assert.Equal("ada@example.org", Valid(Param.Email(), "ada@example.org"));
-        Assert.Equal("field must be an email, got bad", Error(Param.Email(), "bad"));
+        Assert.Equal("field must be an email", Error(Param.Email(), "bad"));
         Assert.Equal("example.org/path?x=1", Valid(Param.Url(), "example.org/path?x=1"));
         Assert.Equal("https://example.org", Valid(Param.Url(), "https://example.org"));
         Assert.StartsWith("field must be an URL", Error(Param.Url(), "not a url"));
@@ -164,10 +174,10 @@ public class ParamTests
     public void InArrayAndIsBetweenRefine()
     {
         Assert.Equal("draft", Valid(Param.String().InArray("draft", "published"), "draft"));
-        Assert.Equal("field must be in values draft,published, got gone", Error(Param.String().InArray("draft", "published"), "gone"));
+        Assert.Equal("field must be in values draft,published", Error(Param.String().InArray("draft", "published"), "gone"));
         Assert.Equal(5L, Valid(Param.Integer().IsBetween(1, 100), "5"));
         Assert.Equal(100L, Valid(Param.Integer().IsBetween(1, 100), 100L));
-        Assert.Equal("field must be between 1 and 100 (cannot be equal), got 100", Error(Param.Integer().IsBetween(1, 100, canBeEqual: false), 100L));
+        Assert.Equal("field must be between 1 and 100 (cannot be equal)", Error(Param.Integer().IsBetween(1, 100, canBeEqual: false), 100L));
         Assert.Equal(new object[] { "draft", "published" }, Param.String().InArray("draft", "published").Metadata[Rule.MetaEnum]);
     }
 
@@ -186,7 +196,7 @@ public class ParamTests
         Assert.Equal(40L, Valid(rule, "4"));
         Assert.Equal("field must be even, got 3", Error(rule, "3"));
         Assert.Equal([4L], seen);
-        Assert.Equal("field must be an integer, got x", Error(rule, "x"));
+        Assert.Equal("field must be an integer", Error(rule, "x"));
     }
 
     [Fact]

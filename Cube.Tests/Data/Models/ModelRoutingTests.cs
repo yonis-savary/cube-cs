@@ -52,7 +52,7 @@ public sealed class ModelRoutingTests(TestDatabases databases) : IClassFixture<T
             Assert.Equal(lyon.Id, valid.Validated<long>("agency_id"));
 
             var errors = unknown.Validate().Children;
-            Assert.Contains("agency must be a valid id in table agency, got 42", errors["agency"].Messages);
+            Assert.Contains("agency must be a valid id in table agency", errors["agency"].Messages);
             Assert.True(errors.ContainsKey("agency_id"));
         });
     }
@@ -73,7 +73,7 @@ public sealed class ModelRoutingTests(TestDatabases databases) : IClassFixture<T
             Assert.Equal("Lyon", valid.Validated<Agency>("agency")!.Name);
 
             var errors = (await unknown.ValidateAsync()).Children;
-            Assert.Contains("agency must be a valid id in table agency, got 4242", errors["agency"].Messages);
+            Assert.Contains("agency must be a valid id in table agency", errors["agency"].Messages);
             Assert.True(errors.ContainsKey("agency_id"));
             return 0;
         });

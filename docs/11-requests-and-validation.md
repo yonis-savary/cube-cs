@@ -28,7 +28,8 @@ static Response Store(StoreProductRequest request)
 
 An invalid request answers `422` with errors keyed like the input: a list of messages per field, an
 object per nested object, and the failing items of a list under their index
-(`{"managers":{"1":{"email":["email must be an email, got bad"]}}}`).
+(`{"managers":{"1":{"email":["email must be an email"]}}}`). A message never repeats the value
+received: it may be large, or a secret.
 
 | Reader | Gives |
 |---|---|
@@ -53,9 +54,11 @@ JSON list included) or `RawBody` (the raw string).
 | `Param.Object(rules)`, `Param.Array(rule)`, `Param.AnyKeyObject(rule)` | an object, a list, a map with unknown keys |
 
 A rule is required unless `.Optional()`, and refuses `null` unless `nullable`. Rules chain
-`.Default(value)`, `.InArray(...)`, `.IsBetween(min, max)`, `.WithCondition(check, "{key} must be even, got {value}")`,
+`.Default(value)`, `.InArray(...)`, `.IsBetween(min, max)`, `.WithCondition(check, "{key} must be even")`,
 `.WithValueCondition(...)` (lets `null` through) and `.WithTransformer(...)`. Objects add `With`,
 `Without`, `WithOptionalKeys` and `WithRequiredKeys`, lists `MinSize`, `MaxSize` and `Size`.
+In a message, `{key}` names the field. `{value}` repeats the value received: keep it out of the
+messages of a field that may be large or secret.
 
 An HTML form only sends strings. A checked checkbox sends `on` and an unchecked one sends nothing,
 so give its rule a default. `Integer`, `Float`, `Boolean`, `Uuid`, `Date` and `Datetime` read the
@@ -79,7 +82,7 @@ your own reaching I/O takes both paths, the way the framework's do:
 ```csharp
 Param.String().WithStep(ValidationStep.Checker(
     async (value, async) => async ? await Coupons.ExistsAsync(value) : Coupons.Exists(value),
-    "{key} must be a known coupon, got {value}"));
+    "{key} must be a known coupon"));
 ```
 
 ## Request body
