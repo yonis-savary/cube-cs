@@ -86,7 +86,16 @@ public sealed partial class Route : IRouteElement
         return Response.NotFound();
     }
 
-    public bool AcceptsMethod(string method) => Methods.Count == 0 || Methods.Contains(method.ToUpperInvariant());
+    // RFC 9110 §9.3.2: a route serving GET serves HEAD as well, the server drops the body
+    public bool AcceptsMethod(string method)
+    {
+        method = method.ToUpperInvariant();
+        return Methods.Count == 0 || Methods.Contains(method) || (method == "HEAD" && Methods.Contains("GET"));
+    }
+
+    // The methods an Allow header lists for this route
+    internal IEnumerable<string> AllowedMethods() =>
+        Methods.Contains("GET") && !Methods.Contains("HEAD") ? [.. Methods, "HEAD"] : Methods;
 
     public IReadOnlyDictionary<string, string>? MatchPath(string requestPath)
     {
@@ -127,7 +136,7 @@ public sealed partial class Route : IRouteElement
         if (AcceptsMethod(method))
             return new RouteMatch(this, slugValues);
 
-        allowedMethods.AddRange(Methods);
+        allowedMethods.AddRange(AllowedMethods());
         return null;
     }
 

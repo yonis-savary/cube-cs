@@ -116,6 +116,14 @@ public sealed class OpenApiGeneratorTests
     }
 
     [Fact]
+    public void AGetRouteIsNotDescribedAsAHeadOperation()
+    {
+        var path = Generate([Route.Get("/products/{int:product}", endpoints.Show)])["paths"]!["/products/{product}"]!.AsObject();
+
+        Assert.Equal(["get"], path.Select(operation => operation.Key));
+    }
+
+    [Fact]
     public void DescribesEveryModelItReaches()
     {
         var schemas = Generate([Route.Get("/products/{product}", endpoints.Show)])["components"]!["schemas"]!;

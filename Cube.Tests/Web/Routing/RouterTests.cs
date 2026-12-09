@@ -129,8 +129,20 @@ public class RouterTests
         var response = await Send(router, "DELETE", "/products");
 
         Assert.Equal(405, response.Status);
-        Assert.Equal("Forbidden method, got DELETE method, only GET, POST are allowed", response.Body);
-        Assert.Equal("GET, POST", response.GetHeader("Allow"));
+        Assert.Equal("Forbidden method, got DELETE method, only GET, HEAD, POST are allowed", response.Body);
+        Assert.Equal("GET, HEAD, POST", response.GetHeader("Allow"));
+    }
+
+    [Fact]
+    public async Task AGetRouteAnswersHeadRequests()
+    {
+        var router = NewRouter();
+        router.AddRoutes(Route.Get("/products", () => "list"), Route.Post("/orders", () => "store"));
+
+        var head = await Send(router, "HEAD", "/products");
+        Assert.Equal((200, "\"list\""), (head.Status, head.Body));
+        var refused = await Send(router, "HEAD", "/orders");
+        Assert.Equal((405, "POST"), (refused.Status, refused.GetHeader("Allow")));
     }
 
     [Fact]
@@ -145,7 +157,7 @@ public class RouterTests
 
         Assert.Equal(204, response.Status);
         Assert.Equal("https://shop.example.org", response.GetHeader("Access-Control-Allow-Origin"));
-        Assert.Equal("GET", response.GetHeader("Access-Control-Allow-Methods"));
+        Assert.Equal("GET, HEAD", response.GetHeader("Access-Control-Allow-Methods"));
     }
 
     [Fact]

@@ -32,6 +32,14 @@ public class RouteTests
     }
 
     [Fact]
+    public void AGetRouteAcceptsHead()
+    {
+        Assert.True(Route.Get("/", Callback).AcceptsMethod("head"));
+        Assert.False(Route.Post("/", Callback).AcceptsMethod("HEAD"));
+        Assert.Equal(["GET"], Route.Get("/", Callback).Methods);
+    }
+
+    [Fact]
     public void ATrailingSlashDoesNotMatter()
     {
         Assert.Equal("/products", Route.Get("/products/", Callback).Path);

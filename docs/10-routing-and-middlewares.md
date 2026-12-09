@@ -30,9 +30,10 @@ the scope holds the `Request`, so the `Injector` gives it to any class built dur
 
 | Factory | Accepted methods |
 |---|---|
-| `Route.Get`, `Post`, `Put`, `Patch`, `Delete`, `Options` | that method |
+| `Route.Get` | `GET`, and `HEAD`: Kestrel sends the headers of the `GET` response without its body |
+| `Route.Post`, `Put`, `Patch`, `Delete`, `Options` | that method |
 | `Route.Any` | any method |
-| `new Route(path, callback, ["PUT", "PATCH"])` | the methods listed, an empty list meaning any |
+| `new Route(path, callback, ["PUT", "PATCH"])` | the methods listed, an empty list meaning any; `GET` brings `HEAD` |
 
 Each factory also takes `middlewares` (types) and `extras` (free metadata, read back with
 `route.Extras`). A trailing slash does not matter, and when two routes match, the first declared
