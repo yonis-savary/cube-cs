@@ -66,7 +66,7 @@ public sealed class ModelGeneratorTests(TestDatabases databases) : IClassFixture
     }
 
     [Fact]
-    public void NamesRelationsAsCubePhpDoes()
+    public void NamesRelationsAfterTheSchema()
     {
         var database = databases.Get(DatabaseDrivers.Sqlite);
         var plan = Plan.ForDatabase(database);

@@ -1,8 +1,8 @@
 # cube-cs
 
 cube-cs is a C# port of [Cube](https://github.com/yonis-savary/cube), a back-end-only web framework.
-It keeps Cube's philosophy: registration derived from the code, typed configuration, full IDE
-support without magic, and short readable code. It targets .NET 10.
+It keeps Cube's philosophy: database-first, registration derived from the code, typed
+configuration, full IDE support without magic, and short readable code. It targets .NET 10.
 
 > [!WARNING]
 > cube-cs is a pre-release. It comes with no guarantee and is not production-ready: its API can

@@ -55,7 +55,7 @@ public static partial class ModelGenerator
             throw new InvalidOperationException($"Cannot generate a model for table [{table}]: {role} [{name}] must match {GeneratableName()} to become a C# name");
     }
 
-    // Relation names are the ones Cube PHP generates, so that a ported application answers the same JSON
+    // A relation is named after its column with a leading "_": the schema stays the reference, and no column can take that name
     static List<GeneratedRelation> GetRelations(TableSchema table, IReadOnlyList<TableSchema> tables, IReadOnlyDictionary<string, string> classNames)
     {
         var relations = new List<GeneratedRelation>();

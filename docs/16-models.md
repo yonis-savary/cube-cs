@@ -2,6 +2,10 @@
 
 # Models
 
+cube-cs is database-first: the database is the reference, and neither the framework nor your
+application imposes its naming rules on it. You can start from an existing database and generate
+its models without renaming a table, a column or a key.
+
 A model is a descriptor: its table, its primary key and its fields, as static members. Properties
 read and write `Data` through `Get<T>()` and `Set()`, which converts the value to the field's type.
 
@@ -166,7 +170,7 @@ DateTimeConfiguration.Resolve().Now();                    // the current time in
 DateTimeConfiguration.Resolve().ToApplicationTime(meeting.StartsAt!.Value);   // a DateTimeOffset in Paris
 ```
 
-A time that a daylight saving change skips is moved forward, as PHP does: 02:30 on the last Sunday of
+A time that a daylight saving change skips is moved forward: 02:30 on the last Sunday of
 March in Paris becomes 03:30. An `outputFormat` that is not RFC 3339 (`yyyy-MM-dd'T'HH:mm:sszzz`,
 `yyyy-MM-dd'T'HH:mm:ss.fffzzz`, `o`) answers model times as plain strings in the OpenAPI document.
 
@@ -217,9 +221,9 @@ public partial class Product : Model<Product>, IModelDescriptor
 }
 ```
 
-- **Relations keep the names Cube PHP generates**, so that `With()` and the JSON keys stay the
-  same in a ported application: a `HasOne` is named after its column with a leading `_`
-  (`_agency_id`), a `HasMany` after the referencing class without the owner's name, in the plural
+- **Relation names derive from the schema and cannot collide with it**: a `HasOne` is named after
+  its column with a leading `_` (`_agency_id`), so a column named `agency` in the same table never
+  clashes with it, and `With()` and the JSON keys use that name; a `HasMany` after the referencing class without the owner's name, in the plural
   (`AgencyUser` on `User` gives `agencies`).
 - **Properties are in PascalCase.** A `HasOne` property drops the `_id` of its column. A name
   taken by the class, a column or a member of `Model` gets a suffix: `Value` for a column (a
