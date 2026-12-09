@@ -1,0 +1,88 @@
+# Changelog
+
+What changed in cube-cs, newest first. Items marked **[breaking]** require a change in your
+application's code, data or configuration, and say which. How this file is kept:
+[guidelines/changelog.md](./guidelines/changelog.md).
+
+## Unreleased
+
+The first pre-release, `v0.1.0`, starts from here: the entries below are the changes made while
+preparing it.
+
+e9ad7c72d - The .env file is read as dotenv and Docker Compose read it [breaking]
+
+- [breaking] `Env()` answers the values of the `.env` file as written: `true`, `on` and `yes` are
+  no longer `"1"`, and `false`, `off`, `no`, `none` and `null` no longer `""`. Compare with the words
+  your file holds, or read booleans through a configuration element.
+- [breaking] A variable of the process wins over the `.env` file: remove from the process
+  environment what the file must set.
+- The `export` prefix is ignored, a `#` after a space starts a comment, double quotes read `\n`,
+  `\r`, `\t`, `\"` and `\\`, and a quoted value may span several lines.
+- A quote never closed, or text after a closing quote, throws a `FormatException` with the line
+  number.
+
+55d5b9be6 - Password hashing with the ASP.NET Core PasswordHasher [breaking]
+
+- [breaking] `PasswordAuthentication` hashes with the `PasswordHasher` of ASP.NET Core Identity
+  (PBKDF2-HMAC-SHA512, 210 000 iterations): bcrypt hashes (`$2y$`) no longer verify, so users with
+  one must reset their password.
+- [breaking] A hash is 84 characters long: widen the password column if it is shorter.
+- [breaking] `PasswordAuthentication` loses its `saltField` parameter, and `HashPassword()` its
+  `salt` parameter: the hasher salts every hash itself.
+- The `BCrypt.Net-Next` dependency is removed.
+
+c0b355421 - Sessions last an hour [breaking]
+
+- [breaking] A session store built without a `lifetime` expires a session after one hour of
+  inactivity instead of 24 minutes: give the store a `lifetime` to keep another duration.
+
+39c878f74 - Validation rules read form values [breaking]
+
+- [breaking] `Request.Query` and `Request.Post` keep query and form values as the strings sent:
+  `"on"`, `"true"` and `"null"` are no longer turned into `true` and `null`. Validate the request
+  with its rules to get typed values.
+- [breaking] `Param.Boolean()` refuses a value that is not a true word (`true`, `on`, `yes`, `1`) or
+  a false word (`false`, `off`, `no`, `0`), where it read any other value as `false`.
+- `Param.Integer()`, `Float()`, `Boolean()`, `Uuid()`, `Date()` and `Datetime()` read the word
+  `"null"` as `null`. For an unchecked checkbox, use `Param.Boolean().Default(false)`.
+
+0ff38168f - Route patterns with a time limit
+
+- A custom slug pattern that takes more than 100 ms on a path is read as no match, and logs a
+  warning.
+
+987f2837f - URLs limited to 2048 characters
+
+- `Param.Url()` refuses a value longer than 2048 characters.
+
+19f821ba9 - Forged session cookies ignored
+
+- A session cookie that is not 64 lowercase hexadecimal characters starts a new session, without
+  reaching the session store.
+
+048bc0ada - No body on informational, 204 and 304 responses [breaking]
+
+- A response with status 1xx, 204 or 304 is sent without a body.
+- [breaking] `Response.Continue()`, `SwitchingProtocols()`, `Processing()`, `EarlyHints()`,
+  `UseProxy()` and `Unused()` are removed, and `StatusCode.Unused` too: none of them can be a final
+  response. `Response.NotModified()` takes no content anymore: drop its argument.
+
+a780102d6 - Static files on GET and HEAD only
+
+- `StaticServer` serves its files on `GET` and `HEAD` only, and lets other methods through to the
+  routes.
+
+e9b12b883 - OPTIONS answers with an Allow header
+
+- An `OPTIONS` request on a path with routes answers `204` with an `Allow` header listing their
+  methods, and `404` on a path without any route.
+
+0a47ebdbc - HEAD wherever GET is served
+
+- A route serving `GET` serves `HEAD` too. A `405` and the CORS `Access-Control-Allow-Methods`
+  header list `HEAD` next to `GET`.
+
+8181063ec - Unreadable request bodies answer 400
+
+- A malformed or truncated multipart body, a form over the form limits, or a body shorter than its
+  announced length answers `400` instead of `500`, without logging an error.

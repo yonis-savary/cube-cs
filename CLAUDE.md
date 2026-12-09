@@ -20,5 +20,6 @@ make test-install           # build an application skeleton outside the solution
 The [`guidelines/`](./guidelines) folder holds the rules for AI agents working on this repository.
 
 - Commits: @guidelines/commits.md
+- Changelog: @guidelines/changelog.md
 - Documentation: @guidelines/documentation.md
 - Distribution (nothing on NuGet, used from a submodule): @guidelines/distribution.md
