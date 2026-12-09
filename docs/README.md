@@ -1,5 +1,9 @@
 # cube-cs documentation
 
+> [!WARNING]
+> cube-cs is a pre-release. It comes with no guarantee and is not production-ready: its API can
+> change in any version, breaking changes included.
+
 Read in order, from the foundations to the most specific subsystems.
 
 1. [Installation](./01-installation.md)

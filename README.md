@@ -4,12 +4,17 @@ cube-cs is a C# port of [Cube](https://github.com/yonis-savary/cube), a back-end
 It keeps Cube's philosophy: registration derived from the code, typed configuration, full IDE
 support without magic, and short readable code. It targets .NET 10.
 
-The project is at the proof-of-concept stage. [ROADMAP.md](./ROADMAP.md) lists what is left to
-build, and [the documentation](./docs/README.md) describes every subsystem.
+> [!WARNING]
+> cube-cs is a pre-release. It comes with no guarantee and is not production-ready: its API can
+> change in any version, breaking changes included.
+
+[ROADMAP.md](./ROADMAP.md) lists what is left to build, and [the documentation](./docs/README.md)
+describes every subsystem.
 
 ## Quick start
 
-While cube-cs is a POC, your application embeds it as a git submodule and builds it with your code:
+cube-cs is not published to NuGet: your application embeds it as a git submodule and builds it
+with your code:
 
 ```sh
 git submodule add https://github.com/yonis-savary/cube-cs lib/cube

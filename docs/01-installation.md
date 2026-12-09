@@ -2,7 +2,8 @@
 
 # Installation
 
-While cube-cs is a POC, your application embeds it as a git submodule and builds it with your code:
+cube-cs is not published to NuGet: your application embeds it as a git submodule and builds it
+with your code:
 
 ```sh
 git submodule add https://github.com/yonis-savary/cube-cs lib/cube
