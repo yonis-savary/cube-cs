@@ -1,5 +1,8 @@
+using Cube.Core;
+using Cube.Tests.Env.Logging;
 using Cube.Web.Http;
 using Cube.Web.Routing;
+using Microsoft.Extensions.Logging;
 
 namespace Cube.Tests.Web.Routing;
 
@@ -88,6 +91,22 @@ public class RouteTests
         var slugs = Match("/agency/{int:agency}/user/{int:user}", "/agency/5/user/12");
 
         Assert.Equal(new Dictionary<string, string> { ["agency"] = "5", ["user"] = "12" }, slugs);
+    }
+
+    [Fact]
+    public void ASlugPatternThatTimesOutDoesNotMatch()
+    {
+        var (logger, provider) = ListLoggerProvider.CreateLogger();
+        IReadOnlyDictionary<string, string>? slugs = new Dictionary<string, string>();
+
+        Scope.Run(() =>
+        {
+            Scope.Current.Provide(logger);
+            slugs = Match("/tags/{(a+)+b:tag}", "/tags/" + new string('a', 64) + "!");
+        });
+
+        Assert.Null(slugs);
+        Assert.Equal(LogLevel.Warning, Assert.Single(provider.Lines).Level);
     }
 
     [Fact]

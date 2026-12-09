@@ -272,6 +272,9 @@ public sealed partial class Route : IRouteElement
 
     sealed class PathPattern(Regex regex, string[] names, HashSet<string> untyped)
     {
+        // A slug may hold any regular expression: one backtracking without end must not hold the request
+        static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(100);
+
         public static PathPattern From(string path)
         {
             var names = new List<string>();
@@ -298,12 +301,22 @@ public sealed partial class Route : IRouteElement
                 names.Add(name);
             }
 
-            return new PathPattern(new Regex($"^{string.Join('/', parts)}$", RegexOptions.CultureInvariant), [.. names], untyped);
+            return new PathPattern(new Regex($"^{string.Join('/', parts)}$", RegexOptions.CultureInvariant, MatchTimeout), [.. names], untyped);
         }
 
         public IReadOnlyDictionary<string, string>? Match(string requestPath)
         {
-            var match = regex.Match(requestPath) is { Success: true } exact ? exact : regex.Match($"{requestPath}/");
+            Match match;
+            try
+            {
+                match = regex.Match(requestPath) is { Success: true } exact ? exact : regex.Match($"{requestPath}/");
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                Logger.Instance.LogWarning("The pattern of a route timed out on {Path}, read as no match", requestPath);
+                return null;
+            }
+
             if (!match.Success)
                 return null;
 

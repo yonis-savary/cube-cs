@@ -49,6 +49,9 @@ A slug is a path part between braces, `{name}` or `{format:name}`
 | `any` | anything, slashes included |
 | anything else | a regular expression: `{[a-z]{2}:lang}` |
 
+A path a route pattern takes more than 100 ms to match is read as not matching that route, with a
+warning in the log: a slug expression that backtracks without end cannot hold a request.
+
 Slug values are URL-decoded. `request.SlugValues` holds them raw, and `route.BuildPath(1, 2)`
 rebuilds a path from a route.
 
