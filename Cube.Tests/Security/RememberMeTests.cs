@@ -47,7 +47,7 @@ public sealed class RememberMeTests(TestDatabases databases) : IClassFixture<Tes
     {
         var database = databases.Get(DatabaseDrivers.Sqlite);
         Customer.CreateTable(database);
-        new Customer { Email = "ada@shop.test", Login = "ada", Password = Customer.PhpHashOfCorrectHorse }.Save(database);
+        new Customer { Email = "ada@shop.test", Login = "ada", Password = Customer.HashOfCorrectHorse }.Save(database);
         return database;
     }
 

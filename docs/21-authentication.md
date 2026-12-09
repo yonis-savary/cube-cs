@@ -52,7 +52,7 @@ It changes the session of the current request only.
 | Provider | Does |
 |---|---|
 | `ModelAuthentication(typeof(Customer))` | finds users by primary key, checks nothing |
-| `PasswordAuthentication(model, loginFields, passwordField, saltField?)` | `Attempt()` checks a bcrypt hash, salted with `saltField` when given |
+| `PasswordAuthentication(model, loginFields, passwordField)` | `Attempt()` checks a password hash made by `HashPassword()` |
 | your class implementing `IVerifiesBearerTokens` | `UserByBearerToken()` answers the user of a token |
 
 `Attempt()`, `AttemptBearerToken()` and `LoginById()` have `Async` twins, which `BearerAuthentication`
@@ -61,8 +61,10 @@ provider of your own implements `UserById`, `Attempt` and `UserByBearerToken`; `
 `AttemptAsync` and `UserByBearerTokenAsync` default to them. A subclass of `ModelAuthentication`
 changes how a user is found by overriding `UserByIdCore(async, id)`.
 
-`PasswordAuthentication` verifies the `$2y$` hashes of PHP's `password_hash()`, and
-`PasswordAuthentication.HashPassword(password, salt?)` makes new ones. An unknown login still runs
+`PasswordAuthentication.HashPassword(password)` hashes with the `PasswordHasher` of ASP.NET Core
+Identity: PBKDF2-HMAC-SHA512 with a random salt and 210 000 iterations, the count OWASP recommends.
+The hash holds its own salt and iteration count, so a hash made with fewer iterations still verifies.
+It is 84 characters long: give the password column room for it. An unknown login still runs
 one verification, so a response time does not tell which logins exist. A login matching more than
 one user is refused: keep the values of the `loginFields` disjoint, for instance by refusing a
 username shaped like an email, or a user could register another's email as their username and

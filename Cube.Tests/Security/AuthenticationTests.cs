@@ -17,8 +17,9 @@ public sealed class AuthenticationTests(TestDatabases databases) : IClassFixture
     {
         var database = databases.Get(driver);
         Customer.CreateTable(database);
-        new Customer { Email = "ada@shop.test", Login = "ada", Password = Customer.PhpHashOfCorrectHorse, ApiToken = "ada-token" }.Save(database);
-        new Customer { Email = "bob@shop.test", Login = "bob", Password = Customer.PhpHashOfPepperSecretSaltedWithNaCl, Salt = "NaCl" }.Save(database);
+        new Customer { Email = "ada@shop.test", Login = "ada", Password = Customer.HashOfCorrectHorse, ApiToken = "ada-token" }.Save(database);
+        // A bcrypt hash, as PHP's password_hash() writes: no longer verified
+        new Customer { Email = "bob@shop.test", Login = "bob", Password = "$2y$12$A/xBZjAoWXNaWz9EEWhO2uS53rE80i2E2DOGN0Iz1OoNTNzKIXDnu" }.Save(database);
         new Customer { Email = "eve@shop.test", Login = "eve", Password = "" }.Save(database);
         new Customer { Email = "mal@shop.test", Login = "mal", Password = "correct horse" }.Save(database);
         return database;
@@ -29,7 +30,7 @@ public sealed class AuthenticationTests(TestDatabases databases) : IClassFixture
 
     [Theory]
     [MemberData(nameof(TestDatabases.Drivers), MemberType = typeof(TestDatabases))]
-    public void AttemptLogsAUserInWithAPhpHash(string driver)
+    public void AttemptLogsAUserIn(string driver)
     {
         var database = Seed(driver);
         var authentication = AuthenticationWith(ByEmailOrLogin);
@@ -49,18 +50,29 @@ public sealed class AuthenticationTests(TestDatabases databases) : IClassFixture
     [InlineData("ada", "wrong horse", false)]
     [InlineData("ada", null, false)]
     [InlineData("nobody", "correct horse", false)]
-    [InlineData("bob", "pepper-secret", true)]
-    [InlineData("bob", "pepper-secretNaCl", false)]
+    [InlineData("bob", "correct horse", false)]
     [InlineData("eve", "", false)]
     [InlineData("mal", "correct horse", false)]
     public void AttemptChecksTheCredentials(string login, string? password, bool expected)
     {
         var database = Seed(DatabaseDrivers.Sqlite);
-        var provider = new PasswordAuthentication(typeof(Customer), ["email", "login"], "password", "salt");
-        var authentication = AuthenticationWith(provider);
+        var authentication = AuthenticationWith(ByEmailOrLogin);
 
         Assert.Equal(expected, Database.WithInstance(database, () => authentication.Attempt(login, password)));
         Assert.Equal(expected, authentication.IsLogged());
+    }
+
+    [Fact]
+    public void AHashWithFewerIterationsIsStillVerified()
+    {
+        var database = Seed(DatabaseDrivers.Sqlite);
+        var defaultHasher = new Microsoft.AspNetCore.Identity.PasswordHasher<object>();
+        Database.WithInstance(database, () =>
+        {
+            new Customer { Email = "dan@shop.test", Login = "dan", Password = defaultHasher.HashPassword(new object(), "hunter2") }.Save();
+
+            Assert.True(AuthenticationWith(ByEmailOrLogin).Attempt("dan", "hunter2"));
+        });
     }
 
     [Fact]

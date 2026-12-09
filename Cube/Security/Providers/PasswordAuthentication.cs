@@ -1,15 +1,24 @@
+using System.Security.Cryptography;
 using Cube.Core;
 using Cube.Data.Models;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 
 namespace Cube.Security.Providers;
 
-public class PasswordAuthentication(Type model, IReadOnlyList<string> loginFields, string passwordField, string? saltField = null)
+public class PasswordAuthentication(Type model, IReadOnlyList<string> loginFields, string passwordField)
     : ModelAuthentication(model), IVerifiesCredentials
 {
-    // Hash of a random value nobody knows, with PHP's default bcrypt cost: an unknown login costs one verification, like a known one
-    const string DecoyHash = "$2y$12$vBUoAnEM4IjmK9UXG/XQ0us4Q8iTt15U1gV4HPqSVC.58o6tWl0Za";
+    // PBKDF2-HMAC-SHA512 iterations, as OWASP recommends: above the 100 000 of ASP.NET Core Identity's default
+    public const int IterationCount = 210_000;
 
-    public const int WorkFactor = 12;
+    static readonly PasswordHasher<object> Hasher = new(Options.Create(new PasswordHasherOptions { IterationCount = IterationCount }));
+
+    // The hasher reads nothing from the user it is given
+    static readonly object AnyUser = new();
+
+    // Hash of a random value nobody knows: an unknown login costs one verification, like a known one
+    static readonly Lazy<string> DecoyHash = new(() => HashPassword(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))));
 
     public IReadOnlyList<string> LoginFields { get; } = loginFields.Count > 0
         ? loginFields
@@ -17,12 +26,9 @@ public class PasswordAuthentication(Type model, IReadOnlyList<string> loginField
 
     public string PasswordField { get; } = passwordField;
 
-    public string? SaltField { get; } = saltField;
+    public override IReadOnlyList<string> CredentialFields => [PasswordField];
 
-    public override IReadOnlyList<string> CredentialFields => SaltField is null ? [PasswordField] : [PasswordField, SaltField];
-
-    public static string HashPassword(string password, string? salt = null) =>
-        BCrypt.Net.BCrypt.HashPassword(password + salt, WorkFactor);
+    public static string HashPassword(string password) => Hasher.HashPassword(AnyUser, password);
 
     public Model? Attempt(string identifier, string? password = null) => SyncPath.Result(AttemptCore(false, identifier, password));
 
@@ -55,8 +61,7 @@ public class PasswordAuthentication(Type model, IReadOnlyList<string> loginField
         if (storedHash == "")
             return Decoy(password);
 
-        var salted = password + (SaltField is null ? "" : Convert.ToString(user.Get(SaltField), System.Globalization.CultureInfo.InvariantCulture));
-        return Verify(salted, storedHash) ? WithoutCredentials(user) : null;
+        return Verify(password, storedHash) ? WithoutCredentials(user) : null;
     }
 
     protected override async ValueTask<Model?> UserByIdCore(bool async, object id) =>
@@ -72,17 +77,18 @@ public class PasswordAuthentication(Type model, IReadOnlyList<string> loginField
 
     static Model? Decoy(string password)
     {
-        Verify(password, DecoyHash);
+        Verify(password, DecoyHash.Value);
         return null;
     }
 
+    // A hash made with fewer iterations still verifies: SuccessRehashNeeded is a success
     static bool Verify(string password, string hash)
     {
         try
         {
-            return BCrypt.Net.BCrypt.Verify(password, hash);
+            return Hasher.VerifyHashedPassword(AnyUser, hash, password) != PasswordVerificationResult.Failed;
         }
-        catch (BCrypt.Net.SaltParseException)
+        catch (FormatException)
         {
             return false;
         }
