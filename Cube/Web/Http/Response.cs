@@ -87,10 +87,6 @@ public sealed partial class Response
         return Text(message, StatusCode.InternalServerError);
     }
 
-    public static Response Continue(object? content = null) => FromContent(StatusCode.Continue, content);
-    public static Response SwitchingProtocols(object? content = null) => FromContent(StatusCode.SwitchingProtocols, content);
-    public static Response Processing(object? content = null) => FromContent(StatusCode.Processing, content);
-    public static Response EarlyHints(object? content = null) => FromContent(StatusCode.EarlyHints, content);
     public static Response Ok(object? content = null) => FromContent(StatusCode.Ok, content);
     public static Response Created(object? content = null) => FromContent(StatusCode.Created, content);
     public static Response Accepted(object? content = null) => FromContent(StatusCode.Accepted, content);
@@ -105,9 +101,7 @@ public sealed partial class Response
     public static Response MovedPermanently(string location) => Redirect(StatusCode.MovedPermanently, location);
     public static Response Found(string location) => Redirect(StatusCode.Found, location);
     public static Response SeeOther(string location) => Redirect(StatusCode.SeeOther, location);
-    public static Response NotModified(object? content = null) => FromContent(StatusCode.NotModified, content);
-    public static Response UseProxy(object? content = null) => FromContent(StatusCode.UseProxy, content);
-    public static Response Unused(object? content = null) => FromContent(StatusCode.Unused, content);
+    public static Response NotModified() => new(StatusCode.NotModified);
     public static Response TemporaryRedirect(string location) => Redirect(StatusCode.TemporaryRedirect, location);
     public static Response PermanentRedirect(string location) => Redirect(StatusCode.PermanentRedirect, location);
     public static Response BadRequest(object? content = null) => FromContent(StatusCode.BadRequest, content);
@@ -229,6 +223,10 @@ public sealed partial class Response
         foreach (var cookie in cookies)
             http.Cookies.Append(cookie.Name, cookie.Value, cookie.Options);
 
+        // RFC 9110: an informational, 204 or 304 response ends with its headers
+        if (!CanHaveBody(Status))
+            return;
+
         if (FilePath is not null)
             await http.SendFileAsync(FilePath, cancellation);
         else if (Content is not null)
@@ -236,4 +234,7 @@ public sealed partial class Response
         else if (Body != "")
             await http.Body.WriteAsync(Encoding.UTF8.GetBytes(Body), cancellation);
     }
+
+    static bool CanHaveBody(int status) =>
+        status is >= 200 and not (StatusCode.NoContent or StatusCode.NotModified);
 }

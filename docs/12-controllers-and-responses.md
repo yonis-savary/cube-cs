@@ -6,6 +6,8 @@
 string is sent as is, anything else as JSON. `Json(value, status)`, `Text` and `Html` set the
 content type, redirects (`SeeOther("/products")`...) set `Location`. `WithHeaders`,
 `WithDefaultHeaders`, `WithClientCaching(seconds)` and `WithCorsHeaders(request)` decorate one.
+A `204` or `304` response (`NoContent()`, `NotModified()`) is sent without body, whatever it
+holds, as HTTP requires.
 
 To abort from deep inside, throw a `ResponseException` holding the response: the router sends it
 as is.

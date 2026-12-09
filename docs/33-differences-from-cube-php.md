@@ -24,6 +24,7 @@ what a Cube PHP developer looks for, and its counterpart
 | a slug typed `int $id` is coerced by PHP | converted with its type converter, `404` when it fails |
 | the path is matched raw | decoded first, except `%2F` and `%25`: `{datetime:...}` and accented paths match |
 | `CORSConfiguration`, `withCORSHeaders()` | `CorsConfiguration`, `WithCorsHeaders()`, the .NET casing |
+| a `Response` factory for every status, `1xx`, `305` and `306` included | none for `1xx`, `305` and `306`, which cannot be the final answer of a route; `NotModified()` takes no content |
 | routes files, the route cache | dropped: routes are compiled and held in memory |
 | values quoted with `PDO::quote()` into the SQL | bound parameters; a `{}` inside quotes is refused |
 | one PDO connection per `Database` | a pooled connection per statement, or the one of the current transaction |

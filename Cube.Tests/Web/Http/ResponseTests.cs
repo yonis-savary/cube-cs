@@ -139,4 +139,35 @@ public class ResponseTests
         Assert.Equal("application/json", context.Response.Headers.ContentType);
         Assert.Equal("""{"ok":true}""", Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray()));
     }
+
+    [Theory]
+    [InlineData(StatusCode.Continue)]
+    [InlineData(StatusCode.NoContent)]
+    [InlineData(StatusCode.NotModified)]
+    public async Task WriteToSendsNoBodyOnAStatusThatForbidsIt(int status)
+    {
+        var file = Path.GetTempFileName();
+        File.WriteAllText(file, "Lamp");
+        try
+        {
+            foreach (var response in new[] { new Response(status, "Lamp"), Response.File(file, status), Response.Bytes([1, 2], status: status) })
+            {
+                var context = new DefaultHttpContext();
+                context.Response.Body = new MemoryStream();
+
+                await response.WithHeaders(new Dictionary<string, string> { ["ETag"] = "\"v1\"" }).WriteTo(context.Response, TestContext.Current.CancellationToken);
+
+                Assert.Equal((status, "\"v1\""), (context.Response.StatusCode, context.Response.Headers.ETag.ToString()));
+                Assert.Equal(0, context.Response.Body.Length);
+            }
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void NotModifiedHoldsNoContent() =>
+        Assert.Equal((304, ""), (Response.NotModified().Status, Response.NotModified().Body));
 }

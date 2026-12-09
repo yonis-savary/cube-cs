@@ -22,7 +22,6 @@ public static class StatusCode
     public const int SeeOther = 303;
     public const int NotModified = 304;
     public const int UseProxy = 305;
-    public const int Unused = 306;
     public const int TemporaryRedirect = 307;
     public const int PermanentRedirect = 308;
     public const int BadRequest = 400;
