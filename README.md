@@ -1,51 +1,85 @@
 # cube-cs
 
-cube-cs is a C# port of [Cube](https://github.com/yonis-savary/cube), a back-end-only web framework.
-It keeps Cube's philosophy: database-first, registration derived from the code, typed
-configuration, full IDE support without magic, and short readable code. It targets .NET 10.
+**A database-first, back-end web framework for .NET 10, where everything is discovered from your
+code.**
+
+[![CI](https://github.com/yonis-savary/cube-cs/actions/workflows/ci.yml/badge.svg)](https://github.com/yonis-savary/cube-cs/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
 
 > [!WARNING]
 > cube-cs is a pre-release. It comes with no guarantee and is not production-ready: its API can
 > change in any version, breaking changes included.
 
-[ROADMAP.md](./ROADMAP.md) lists what is left to build, and [the documentation](./docs/README.md)
-describes every subsystem.
+## Why cube-cs
 
-## Quick start
+- **Database-first.** Your database is the reference: start from an existing schema and generate
+  its models, without renaming a table, a column or a key.
+- **Discovered, not registered.** A controller, a migration, a queue or a schedule works because it
+  exists: there is no list to keep in sync.
+- **Typed configuration.** Configuration is C# objects, checked by the compiler.
+- **Full IDE support, without magic.** Routes point to methods, services are resolved by their
+  type and configuration is made of classes: the compiler and the IDE see all of it.
+- **One binary.** The same executable serves the web, runs the migrations and processes the
+  queues.
 
-cube-cs is not published to NuGet: your application embeds it as a git submodule and builds it
-with your code:
+## A taste
 
-```sh
-git submodule add https://github.com/yonis-savary/cube-cs lib/cube
-dotnet add App/App.csproj reference lib/cube/Cube/Cube.csproj
-```
-
-One binary serves the web and runs the commands. Here is the whole `Program.cs`, and a controller,
-discovered because it exists:
+A migration describes a table:
 
 ```csharp
-return Cube.Cli.CommandLine.Run(args);
+public sealed class M2026_12_01_090100_CreateProduct : Migration
+{
+    public override void Up(Plan plan, Database database) =>
+        plan.Create("product", [
+            ModelField.Id(),
+            ModelField.String("name", 100).NotNull().Unique(),
+            ModelField.Decimal("price", 10, 2).NotNull(),
+            ModelField.Integer("stock").NotNull().Default(0),
+        ]);
+
+    public override void Down(Plan plan, Database database) => plan.DropTable("product");
+}
+```
+
+`./App migrate:migrate` applies it, then generates the `Product` model from the schema. A request
+declares its rules, and a controller is discovered because it exists:
+
+```csharp
+public sealed class StoreProductRequest : Request
+{
+    public override Rule GetRules() => Param.Object(new()
+    {
+        ["name"] = Param.String(),
+        ["price"] = Param.Float().IsBetween(0.0, 100_000.0),
+        ["stock"] = Param.Integer().IsBetween(0L, 10_000L).Optional(),
+    });
+}
 
 public sealed class ProductController : Controller
 {
     public override void Routes(Router router) => router.AddRoutes(
         Route.Get("/products", List),
-        Route.Get("/products/{int:id}", Read));
+        Route.Get("/products/{product}", Show),
+        Route.Post("/products", Store));
 
-    static Task<IReadOnlyList<Product>> List() => Product.Select().FetchAsync();   // 200, a JSON array
+    // 200, a JSON array
+    static Task<IReadOnlyList<Product>> List() => Product.Select().Order("name", "ASC").FetchAsync();
 
-    static Product Read(Request request, Product product) => product;              // 404 when no product has this id
+    // 404 when no product has this id
+    static Product Show(Request request, Product product) => product;
+
+    // 422 with the errors when the request breaks its rules
+    static async Task<Response> Store(StoreProductRequest request) =>
+        Response.Created(await Product.FromDictionary(request.Only(["name", "price", "stock"])).SaveAsync());
 }
 ```
 
-```sh
-./App web:serve 8000                    # serves the application on localhost:8000
-./App migrate:migrate                   # applies the migrations, then generates the models
-./App cube:help                         # lists the commands
-```
+The whole `Program.cs`:
 
-[Installation](./docs/01-installation.md) goes further.
+```csharp
+return Cube.Cli.CommandLine.Run(args);
+```
 
 ## Features
 
@@ -58,51 +92,41 @@ public sealed class ProductController : Controller
 | Background work | [storage and cache](./docs/19-storage-and-caching.md), [queues](./docs/28-queues.md), [schedules](./docs/27-schedules.md), [websockets relayed across instances](./docs/29-websockets.md) |
 | [Testing](./docs/32-testing.md) | `Cube.Testing` calls your routes without an HTTP server |
 
-## Building cube-cs
+## Getting started
 
-Docker is enough: the Makefile runs the .NET 10 SDK in a container. With a local SDK, pass
-`DOTNET=dotnet` to any target, and `DOTNET_WITH_SERVICES="env CUBE_TEST_DATABASES=1 dotnet"` to
-`make test`.
+cube-cs is not published to NuGet: your application embeds it as a git submodule, pinned to a
+version, and builds it with your code.
 
 ```sh
-make build                  # build the solution
-make test                   # start MySQL, Postgres and Redis (compose.yml), then run the whole test suite
-make test-unit              # run without the services: the MySQL, Postgres and Redis cases are skipped
-make test filter=Injector   # run the test classes whose name contains "Injector"
-make test DOTNET=dotnet     # use a local SDK instead of Docker
-make test-install           # build an application outside the solution, migrate it, generate its models and serve it
-make services-down          # stop the test services
-make clean                  # remove bin/ and obj/
+git submodule add https://github.com/yonis-savary/cube-cs lib/cube
+git -C lib/cube checkout v0.1.0
+dotnet add App/App.csproj reference lib/cube/Cube/Cube.csproj
 ```
 
-The test services listen on `127.0.0.1:9911` (MySQL), `127.0.0.1:9912` (Postgres), both on tmpfs,
-and `127.0.0.1:9913` (Redis). Override them with `CUBE_TEST_MYSQL_PORT`, `CUBE_TEST_POSTGRES_PORT`,
-`CUBE_TEST_REDIS_PORT` and `CUBE_TEST_DATABASE_PASSWORD` (`root`).
+```sh
+./App web:serve 8000                    # serves the application on localhost:8000
+./App migrate:migrate                   # applies the migrations, then generates the models
+./App cube:help                         # lists the commands
+```
 
-## Contributing
+[Installation](./docs/01-installation.md) goes further, and [the documentation](./docs/README.md)
+describes every subsystem.
 
-- Every feature or fix ships with a test in `Cube.Tests`, which mirrors the `Cube` folders.
-  AI-assisted code is welcome, as long as its tests exist and pass.
-- A feature or a changed behaviour updates its page in `docs/`, following
-  [guidelines/documentation.md](./guidelines/documentation.md).
-- The build treats warnings as errors, and a namespace that does not match its folder fails it
-  (rule IDE0130).
-- Tests run in parallel: swap ambient instances with `WithInstance`, never by changing the
-  application scope.
-- Test routing through `new Router(new RouterConfiguration(loadControllers: false))` and
-  `router.Route(new Request(...))`: no HTTP server is needed. `Server.Handle()` takes a
-  `DefaultHttpContext`.
-- `Cube.IntegrationApp` is a small shop (customers, products, purchases) using every discovered
-  part of the framework: controllers, a configuration source, migrations, generated models, a
-  middleware, requests, an event listener, a queue, a schedule and a channel.
-  `Cube.IntegrationApp.Tests` drives it through `Cube.Testing`, end to end. A change to a feature
-  an application relies on should show there too. Its `Models/*.g.cs` are those `models:generate`
-  writes from its migrations, and a test fails when they drift apart: after changing a migration,
-  run `dotnet run --project Cube.IntegrationApp -- migrate:migrate` from an empty directory.
-- Database tests take the `TestDatabases` class fixture: `databases.Get(driver)` answers a database
-  of its own with a fresh schema, created under a random name and dropped after the class. Theories
-  over `TestDatabases.Drivers` run on the three engines, and skip MySQL and Postgres in
-  `make test-unit`.
+## Versions
+
+Each version is a git tag. Your application's repository records the version it uses, and moves to
+another by checking out its tag in the submodule. [CHANGELOG.md](./CHANGELOG.md) lists what changed
+in each version, and for every breaking change what to change in your application.
+[ROADMAP.md](./ROADMAP.md) says what comes next.
+
+## Contributing and security
+
+Read [CONTRIBUTING.md](./CONTRIBUTING.md) to build cube-cs, run its tests and propose a change.
+Report a vulnerability privately, as [SECURITY.md](./SECURITY.md) explains.
+
+## License
+
+cube-cs is released under the [MIT license](./LICENSE).
 
 ## Coming from Cube PHP
 
