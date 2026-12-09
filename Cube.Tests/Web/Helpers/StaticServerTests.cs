@@ -21,11 +21,20 @@ public sealed class StaticServerTests : IDisposable
 
     public void Dispose() => Directory.Delete(root, true);
 
-    async Task<Response> Route(string path, bool secure = true, bool supportsIndex = true)
+    async Task<Response> Route(string path, bool secure = true, bool supportsIndex = true, string method = "GET")
     {
         var router = new Router(new RouterConfiguration(loadControllers: false, apis: [new StaticServer(Path.Combine(root, "public"), secure, supportsIndex)]));
-        return await router.Route(new Request("GET", path));
+        return await router.Route(new Request(method, path));
     }
+
+    [Theory]
+    [InlineData("GET", 200)]
+    [InlineData("HEAD", 200)]
+    [InlineData("POST", 404)]
+    [InlineData("DELETE", 404)]
+    [InlineData("PUT", 404)]
+    public async Task ServesOnGetAndHeadOnly(string method, int status) =>
+        Assert.Equal(status, (await Route("/css/app.css", method: method)).Status);
 
     [Theory]
     [InlineData("/css/app.css", 200, "css/app.css")]

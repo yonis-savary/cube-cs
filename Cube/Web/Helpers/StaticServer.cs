@@ -34,6 +34,9 @@ public class StaticServer : WebApi
 
     Response? Serve(Request request)
     {
+        if (request.Method is not ("GET" or "HEAD"))
+            return null;
+
         var path = Uri.UnescapeDataString(request.Path);
         var target = Path.GetFullPath(Path.Join(Directory, path));
 

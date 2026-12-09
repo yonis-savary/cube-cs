@@ -65,12 +65,12 @@ it answers `null` to: a middleware that refuses them refuses them before the rou
 | `Response.Download(path, status, attachmentFile?)` | sends it as an attachment, named after the file unless given |
 | `Response.Bytes(content, contentType?, attachmentFile?, status?)` | sends bytes built in memory (an archive, an image), as an attachment when named; `application/octet-stream` by default |
 | `Route.File("/robots.txt", "Public/robots.txt")` | a `GET` route serving one file, `404` when it is missing |
-| `new StaticServer("Public")` | a `WebApi` serving the files of a directory, `index.html` on `/` |
+| `new StaticServer("Public")` | a `WebApi` serving the files of a directory on `GET` and `HEAD`, `index.html` on `/` |
 | `new AssetServer("/assets/{file}", ["Assets"])` | serves the first file whose path ends with the slug |
 
 `StaticServer` refuses a path leaving its directory and, unless `secure: false`, any segment
-starting with a dot except `.well-known`. `RegisterFallbackRoute(router)` serves `index.html` for
-every other path, for a single-page application. Relative paths are read from the working
-directory.
+starting with a dot except `.well-known`. Any other method passes the request on to the routes.
+`RegisterFallbackRoute(router)` serves `index.html` for every other path, for a single-page
+application. Relative paths are read from the working directory.
 
 [← Requests and validation](./11-requests-and-validation.md) · [Contents](./README.md) · [API documentation →](./13-api-documentation.md)
