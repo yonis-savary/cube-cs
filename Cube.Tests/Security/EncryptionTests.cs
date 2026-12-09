@@ -7,8 +7,8 @@ public sealed class EncryptionTests
 {
     static readonly string Key = new('k', 40);
 
-    // Encrypted by Cube PHP's Encryption::encrypt("Invoice #42 paid", $key), so the port is proven to read what Cube PHP wrote
-    const string PhpCiphertext = "v2:1CTfO3PFgochAUDMmnwWmznNqTY4BpREBqCHNRVEYLD38uMifcg6rYn19+A=";
+    // A ciphertext of "Invoice #42 paid" fixed once: the format cannot change without this test failing
+    const string KnownCiphertext = "v2:1CTfO3PFgochAUDMmnwWmznNqTY4BpREBqCHNRVEYLD38uMifcg6rYn19+A=";
 
     [Fact]
     public void DecryptsWhatItEncrypted()
@@ -21,9 +21,9 @@ public sealed class EncryptionTests
     }
 
     [Fact]
-    public void DecryptsACiphertextOfCubePhp()
+    public void DecryptsAKnownCiphertext()
     {
-        Assert.Equal("Invoice #42 paid", Encryption.Decrypt(PhpCiphertext, Key));
+        Assert.Equal("Invoice #42 paid", Encryption.Decrypt(KnownCiphertext, Key));
     }
 
     [Fact]

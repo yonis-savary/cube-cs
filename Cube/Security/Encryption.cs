@@ -49,7 +49,6 @@ public static class Encryption
         return Encoding.UTF8.GetString(plaintext);
     }
 
-    // The same derivation as Cube PHP, so each framework reads what the other encrypted
     static byte[] DeriveKey(string? key) =>
         HKDF.DeriveKey(HashAlgorithmName.SHA256, Encoding.UTF8.GetBytes(EnvironmentHelpers.AppKey(key)), 32, [], "cube-encryption"u8.ToArray());
 }

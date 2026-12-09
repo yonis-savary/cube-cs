@@ -18,7 +18,7 @@ public sealed class AuthenticationTests(TestDatabases databases) : IClassFixture
         var database = databases.Get(driver);
         Customer.CreateTable(database);
         new Customer { Email = "ada@shop.test", Login = "ada", Password = Customer.HashOfCorrectHorse, ApiToken = "ada-token" }.Save(database);
-        // A bcrypt hash, as PHP's password_hash() writes: no longer verified
+        // A bcrypt hash: not a format the hasher verifies
         new Customer { Email = "bob@shop.test", Login = "bob", Password = "$2y$12$A/xBZjAoWXNaWz9EEWhO2uS53rE80i2E2DOGN0Iz1OoNTNzKIXDnu" }.Save(database);
         new Customer { Email = "eve@shop.test", Login = "eve", Password = "" }.Save(database);
         new Customer { Email = "mal@shop.test", Login = "mal", Password = "correct horse" }.Save(database);

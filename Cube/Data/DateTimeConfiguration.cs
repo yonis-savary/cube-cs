@@ -28,7 +28,7 @@ public sealed class DateTimeConfiguration(string? timezone = null, string output
 
     public string Format(DateTime moment) => ToApplicationTime(moment).ToString(OutputFormat, CultureInfo.InvariantCulture);
 
-    // GetUtcOffset() answers the standard offset for a time a daylight saving change skips, so 02:30 becomes 03:30 as in PHP, where ConvertTimeToUtc() would throw
+    // GetUtcOffset() answers the standard offset for a time a daylight saving change skips, so 02:30 becomes 03:30, where ConvertTimeToUtc() would throw
     public static DateTime ToUniversalTime(DateTime moment, TimeZoneInfo zoneOfUnqualifiedTimes) => moment.Kind switch
     {
         DateTimeKind.Utc => moment,

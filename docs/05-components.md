@@ -14,8 +14,8 @@ public sealed class CartService(PriceCache prices) : Component<CartService>
 var total = CartService.Instance.Total(["SKU-1", "SKU-2"]);   // built once per scope, dependencies injected
 ```
 
-Cube PHP starts from scratch on every request. A .NET process lives on and serves requests
-concurrently, so every instance belongs to a **scope**:
+A .NET process lives on and serves requests concurrently, so every instance belongs to a
+**scope**:
 
 | Component | Instance |
 |---|---|

@@ -57,7 +57,7 @@ rebuilds a path from a route.
 
 ## Callback parameters
 
-Parameters are filled by position, as in Cube PHP: the request first, then one parameter per slug,
+Parameters are filled by position: the request first, then one parameter per slug,
 then what the `Injector` resolves.
 
 ```csharp

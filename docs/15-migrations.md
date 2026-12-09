@@ -38,13 +38,13 @@ migration that fails there touches nothing. A migration that passes it then runs
 on SQLite and Postgres a failure rolls it back entirely, while MySQL commits before every schema
 change.
 
-A migration ported from Cube PHP keeps its file name, so that a database which applied it does not
-run it again:
+A migration is recorded under its class name. Override `Name` to keep the recorded name when you
+rename the class, or to adopt a name a database already recorded, so that it does not run again:
 
 ```csharp
 public sealed class CreateCarrier : Migration
 {
-    public override string Name => "2025_12_01_120000_create_carrier.php";
+    public override string Name => "2025_12_01_120000_create_carrier";
 
     public override void Up(Plan plan, Database database) => plan.Create("carrier");
 }

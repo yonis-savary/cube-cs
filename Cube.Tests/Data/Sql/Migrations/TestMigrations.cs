@@ -22,7 +22,7 @@ public sealed class M2026_01_02_000000_CreateWarehouse : Migration
 
 public sealed class LegacyCreateCarrier : Migration
 {
-    public override string Name => "2025_12_01_120000_create_carrier.php";
+    public override string Name => "2025_12_01_120000_create_carrier";
 
     public override void Up(Plan plan, Database database) => plan.Create("carrier");
 

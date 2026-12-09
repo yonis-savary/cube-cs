@@ -13,8 +13,8 @@ public sealed class MailConfiguration(string host = "localhost", int port = 25)
 }
 ```
 
-Your application declares its elements in one class extending `ConfigurationSource`, the
-counterpart of `cube.php`. Cube finds it by itself
+Your application declares its elements in one class extending `ConfigurationSource`. Cube finds it
+by itself
 
 ```csharp
 public sealed class CubeConfiguration : ConfigurationSource

@@ -31,7 +31,7 @@ public Response Store(StoreInvoiceRequest request, SendInvoices queue)
 }
 ```
 
-`php do cube:queue` becomes `./App cube:queue -q SendInvoices`: it processes items until `SIGTERM`
+`./App cube:queue -q SendInvoices` processes items until `SIGTERM`
 or Ctrl+C, finishing the current one first; the web process can run it too, see
 [In the web process](./28-queues.md#in-the-web-process). `--flush` deletes every item. `ProcessNext()`,
 `Loop()`, `Stop()` and `Flush()` do the same from code.

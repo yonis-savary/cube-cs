@@ -18,7 +18,7 @@ public sealed class MigrationManagerTests(TestDatabases databases) : IClassFixtu
         Assert.Equal(4, manager.ExecuteAllMigrations());
         Assert.Equal(0, manager.ExecuteAllMigrations());
 
-        Assert.Equal(["2025_12_01_120000_create_carrier.php", "M2026_01_01_000000_CreateSupplier", "M2026_01_02_000000_CreateWarehouse", "M2026_01_03_000000_FillCarrier"], manager.ListDoneMigrations());
+        Assert.Equal(["2025_12_01_120000_create_carrier", "M2026_01_01_000000_CreateSupplier", "M2026_01_02_000000_CreateWarehouse", "M2026_01_03_000000_FillCarrier"], manager.ListDoneMigrations());
         Assert.True(database.HasField("warehouse", "supplier_id"));
         Assert.Single(database.Query("SELECT * FROM carrier"));
         Assert.Empty(manager.ListPendingMigrations());
@@ -37,7 +37,7 @@ public sealed class MigrationManagerTests(TestDatabases databases) : IClassFixtu
         Assert.Empty(database.Query("SELECT * FROM carrier"));
         Assert.False(database.HasTable("warehouse"));
         Assert.True(database.HasTable("supplier"));
-        Assert.Equal(["2025_12_01_120000_create_carrier.php", "M2026_01_01_000000_CreateSupplier"], manager.ListDoneMigrations());
+        Assert.Equal(["2025_12_01_120000_create_carrier", "M2026_01_01_000000_CreateSupplier"], manager.ListDoneMigrations());
         Assert.Throws<ArgumentOutOfRangeException>(() => manager.Rollback(0));
     }
 
@@ -80,7 +80,7 @@ public sealed class MigrationManagerTests(TestDatabases databases) : IClassFixtu
 
         var exception = Assert.Throws<InvalidOperationException>(() => new MigrationManager(database, migrations: []).Rollback());
 
-        Assert.Contains("2025_12_01_120000_create_carrier.php", exception.Message);
+        Assert.Contains("2025_12_01_120000_create_carrier", exception.Message);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class MigrationManagerTests(TestDatabases databases) : IClassFixtu
 
         Assert.Contains("M2026_01_05_000000_FailingInsert", names);
         Assert.Equal(names.Order(StringComparer.Ordinal), names);
-        Assert.Equal("2025_12_01_120000_create_carrier.php", names[0]);
+        Assert.Equal("2025_12_01_120000_create_carrier", names[0]);
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class MigrationManagerTests(TestDatabases databases) : IClassFixtu
         var exception = Assert.Throws<InvalidOperationException>(() =>
             new MigrationManager(databases.Get(DatabaseDrivers.Sqlite), migrations: [new LegacyCreateCarrier(), new LegacyCreateCarrier()]));
 
-        Assert.Contains("2025_12_01_120000_create_carrier.php", exception.Message);
+        Assert.Contains("2025_12_01_120000_create_carrier", exception.Message);
     }
 
     [Fact]
