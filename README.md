@@ -103,3 +103,17 @@ and `127.0.0.1:9913` (Redis). Override them with `CUBE_TEST_MYSQL_PORT`, `CUBE_T
   of its own with a fresh schema, created under a random name and dropped after the class. Theories
   over `TestDatabases.Drivers` run on the three engines, and skip MySQL and Postgres in
   `make test-unit`.
+
+## Coming from Cube PHP
+
+cube-cs started as a port of [Cube](https://github.com/yonis-savary/cube), the PHP framework whose
+philosophy it keeps. An application moving from Cube PHP to cube-cs keeps its database, but some
+data needs a migration:
+
+| What | Breaking change | What to do |
+|---|---|---|
+| Passwords | bcrypt hashes (`$2y$`) no longer verify: cube-cs hashes with PBKDF2-HMAC-SHA512, in 84 characters | widen the password column to at least 84 characters, and have every user reset their password |
+| Migrations | a migration is recorded under its class name, where Cube PHP recorded its file name | rename the recorded rows (`UPDATE <migration table> SET name = 'CreateCarrier' WHERE name = '2025_12_01_120000_create_carrier.php'`), or override `Name` with the file name |
+| Sessions | sessions last one hour of inactivity, instead of 24 minutes | give the store a `lifetime` to keep another duration |
+
+Encrypted values keep their format: cube-cs decrypts what Cube PHP encrypted with the same `APP_KEY`.
