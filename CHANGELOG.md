@@ -9,6 +9,13 @@ application's code, data or configuration, and say which. How this file is kept:
 The first pre-release, `v0.1.0`, starts from here: the entries below are the changes made while
 preparing it.
 
+fae5289a8 - Validation messages without the received value
+
+- The messages of the built-in rules no longer end with the value received
+  (`email must be an email` instead of `email must be an email, got bad`): a large or secret value
+  never comes back in a `422` response. A test of your own comparing the full message needs its
+  `, got ...` part removed.
+
 e9ad7c72d - The .env file is read as dotenv and Docker Compose read it [breaking]
 
 - [breaking] `Env()` answers the values of the `.env` file as written: `true`, `on` and `yes` are
