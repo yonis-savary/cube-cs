@@ -133,13 +133,15 @@ public sealed class Router : Component<Router>
         }
 
         var allowed = allowedMethods.Distinct().ToArray();
+        if (allowed.Length == 0)
+            return new Response(StatusCode.NotFound);
         if (request.Method == "OPTIONS")
-            return Response.NoContent().WithCorsHeaders(request, allowed);
-        if (allowed.Length > 0)
-            return Response.Text($"Forbidden method, got {request.Method} method, only {string.Join(", ", allowed)} are allowed", StatusCode.MethodNotAllowed)
-                .WithHeaders(new Dictionary<string, string> { ["Allow"] = string.Join(", ", allowed) });
+            return Response.NoContent()
+                .WithCorsHeaders(request, allowed)
+                .WithHeaders(new Dictionary<string, string> { ["Allow"] = string.Join(", ", allowed.Append("OPTIONS").Distinct()) });
 
-        return new Response(StatusCode.NotFound);
+        return Response.Text($"Forbidden method, got {request.Method} method, only {string.Join(", ", allowed)} are allowed", StatusCode.MethodNotAllowed)
+            .WithHeaders(new Dictionary<string, string> { ["Allow"] = string.Join(", ", allowed) });
     }
 
     async Task<Response?> AskApi(WebApi api, Request request)

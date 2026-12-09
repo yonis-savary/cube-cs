@@ -146,7 +146,7 @@ public class RouterTests
     }
 
     [Fact]
-    public async Task AnOptionsRequestWithoutRouteAnswers204WithCors()
+    public async Task AnOptionsRequestWithoutRouteAnswers204WithCorsAndAllow()
     {
         var router = NewRouter();
         router.AddRoutes(Route.Get("/products", () => "list"));
@@ -158,6 +158,16 @@ public class RouterTests
         Assert.Equal(204, response.Status);
         Assert.Equal("https://shop.example.org", response.GetHeader("Access-Control-Allow-Origin"));
         Assert.Equal("GET, HEAD", response.GetHeader("Access-Control-Allow-Methods"));
+        Assert.Equal("GET, HEAD, OPTIONS", response.GetHeader("Allow"));
+    }
+
+    [Fact]
+    public async Task AnOptionsRequestToAnUnknownPathAnswers404()
+    {
+        var router = NewRouter();
+        router.AddRoutes(Route.Get("/products", () => "list"));
+
+        Assert.Equal(404, (await Send(router, "OPTIONS", "/nowhere")).Status);
     }
 
     [Fact]

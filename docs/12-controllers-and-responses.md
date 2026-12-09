@@ -16,9 +16,9 @@ throw new ResponseException($"Not enough stock for product {id}", Response.Confl
 
 | The router answers | When |
 |---|---|
-| `404`, empty | no route matches the path |
+| `404`, empty | no route matches the path, whatever the method, `OPTIONS` included |
 | `405`, with an `Allow` header | the path matches, not the method |
-| `204`, with CORS headers | an `OPTIONS` request no route answers |
+| `204`, with CORS headers and an `Allow` header | an `OPTIONS` request no route answers, on a path routes match |
 | `500`, `Internal Server Error` | an exception escapes: logged, with its details in the body in debug only |
 
 Every response carries `X-Content-Type-Options: nosniff` and the `securityHeaders` of
