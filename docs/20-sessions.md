@@ -19,7 +19,8 @@ Route.Post("/cart", (Request request) =>
 (`cube`). Values go through JSON between two requests: a number comes back as a `long` or a
 `double`, an object as a `Dictionary<string, object?>`. `RegenerateId()` moves the values to a new id; the
 stored session is destroyed when the response is saved, or when the request fails. An id the store does not know is never adopted, so a planted
-cookie cannot fixate a session.
+cookie cannot fixate a session. An id is 64 lowercase hexadecimal characters: a cookie of any
+other shape is ignored without asking the store, and the request starts a new session.
 
 | `SessionConfiguration` option | Default | Does |
 |---|---|---|

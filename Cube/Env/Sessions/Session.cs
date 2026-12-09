@@ -10,6 +10,9 @@ namespace Cube.Env.Sessions;
 public sealed class Session(SessionConfiguration? configuration = null, string? requestedId = null, bool isSecureRequest = false)
     : Component<Session>, IHasDefaultInstance<Session>
 {
+    // A cookie that cannot be an id of NewId() never reaches the store: neither a forged
+    // multi-kilobyte value nor odd characters get sent to Redis or the database
+    readonly string? requestedId = IsWellFormedId(requestedId) ? requestedId : null;
     readonly Dictionary<string, Dictionary<string, object?>> namespaces = [];
     readonly List<string> regeneratedIds = [];
     string? id;
@@ -165,5 +168,10 @@ public sealed class Session(SessionConfiguration? configuration = null, string? 
             ? decoded.Select(entry => (entry.Key, entry.Value as Dictionary<string, object?> ?? []))
             : [];
 
-    static string NewId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+    const int IdBytes = 32;
+
+    static string NewId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(IdBytes));
+
+    static bool IsWellFormedId(string? id) =>
+        id is { Length: IdBytes * 2 } && id.All(char.IsAsciiHexDigitLower);
 }

@@ -180,4 +180,60 @@ public class SessionTests
     [Fact]
     public void AnEmptyNamespaceIsRefused() =>
         Assert.Throws<ArgumentException>(() => new SessionConfiguration(@namespace: ""));
+
+    sealed class RecordingStore : ISessionStore
+    {
+        public List<string> Reads { get; } = [];
+
+        public string? Read(string id)
+        {
+            Reads.Add(id);
+            return """{"cube":{"cart":"desk"}}""";
+        }
+
+        public void Create(string id, string payload) { }
+
+        public bool Update(string id, string payload) => true;
+
+        public void Destroy(string id) { }
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("../../etc/passwd")]
+    [InlineData("0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF")]
+    [InlineData("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0")]
+    [InlineData("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg")]
+    public void AMalformedSessionIdNeverReachesTheStore(string forged)
+    {
+        var store = new RecordingStore();
+        var session = Session.FromRequest(RequestWithCookie(forged), Configuration(store));
+
+        Assert.Null(session.Get("cart"));
+        Assert.NotEqual(forged, session.Id);
+        Assert.Matches("^[0-9a-f]{64}$", session.Id);
+        Assert.Empty(store.Reads);
+    }
+
+    [Fact]
+    public void AHugeSessionCookieNeverReachesTheStore()
+    {
+        var store = new RecordingStore();
+
+        Session.FromRequest(RequestWithCookie(new string('a', 64 * 1024)), Configuration(store)).Get("cart");
+
+        Assert.Empty(store.Reads);
+    }
+
+    [Fact]
+    public void AWellFormedSessionIdIsReadFromTheStore()
+    {
+        var store = new RecordingStore();
+        var id = new string('f', 64);
+
+        var session = Session.FromRequest(RequestWithCookie(id), Configuration(store));
+
+        Assert.Equal(("desk", id), (session.Get("cart"), session.Id));
+        Assert.Equal([id], store.Reads);
+    }
 }
