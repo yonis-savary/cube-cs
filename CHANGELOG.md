@@ -6,8 +6,9 @@ application's code, data or configuration, and say which. How this file is kept:
 
 ## Unreleased
 
-The first pre-release, `v0.1.0`, starts from here: the entries below are the changes made while
-preparing it.
+## v0.1.0
+
+The first pre-release. Its entries are the changes made while preparing it.
 
 fae5289a8 - Validation messages without the received value
 
