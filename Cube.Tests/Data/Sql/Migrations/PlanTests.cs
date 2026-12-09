@@ -50,6 +50,19 @@ public sealed class PlanTests(TestDatabases databases) : IClassFixture<TestDatab
 
     [Theory]
     [MemberData(nameof(TestDatabases.Drivers), MemberType = typeof(TestDatabases))]
+    public void ATextWithoutLengthHoldsMoreThanSixtyFourKibibytes(string driver)
+    {
+        var database = databases.Get(driver);
+        var body = new string('a', 100_000);
+
+        Plan.ForDatabase(database).Create("letter", [ModelField.Id(), ModelField.String("body").NotNull()]);
+        database.Exec("INSERT INTO letter (body) VALUES ({})", body);
+
+        Assert.Equal(body, database.Query("SELECT body FROM letter").Single()["body"]);
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDatabases.Drivers), MemberType = typeof(TestDatabases))]
     public void AltersAColumnAndKeepsItsRows(string driver)
     {
         var database = databases.Get(driver);

@@ -18,6 +18,10 @@ public sealed class MySqlPlan(Database database) : SqlPlan(database)
         Database.Exec($"ALTER TABLE {Quote(table)} MODIFY {Quote(newField.Name)} {GetColumnDefinition(newField)}");
     }
 
+    // TEXT stops at 64 KiB on MySQL, where a text without length is unbounded on the other engines
+    protected override string GetColumnType(ModelField field) =>
+        field is { Type: FieldType.String, Length: null } ? "LONGTEXT" : base.GetColumnType(field);
+
     // MySQL refuses a literal default on a JSON or TEXT column, it only takes an expression
     protected override string GetDefaultExpression(ModelField field)
     {

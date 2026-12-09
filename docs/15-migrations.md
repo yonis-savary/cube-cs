@@ -77,4 +77,7 @@ foreign keys are enforced, since dropping the old table would cascade.
 A `DEFAULT` is written as a literal for the engine, never as a bound parameter. MySQL takes a
 default on a `JSON` or `TEXT` column only as an expression: the plan puts it in parentheses.
 
+A `String` field without a length is `TEXT` on SQLite and Postgres, and `LONGTEXT` on MySQL, whose
+`TEXT` stops at 64 KiB.
+
 [← Database and queries](./14-database-and-queries.md) · [Contents](./README.md) · [Models →](./16-models.md)
