@@ -309,6 +309,24 @@ public sealed class OpenApiGeneratorTests
     }
 
     [Fact]
+    public void TellsApartTheOperationsOfAMethodServingSeveralHttpMethods()
+    {
+        var paths = Generate(
+        [
+            Route.Get("/featured", endpoints.Featured),
+            Route.Post("/featured", endpoints.Featured),
+            new Route("/import", endpoints.Import, ["GET", "PUT"]),
+            Route.Post("/products", endpoints.Store),
+        ])["paths"]!;
+
+        Assert.Equal("featuredGet", paths["/featured"]!["get"]!["operationId"]!.GetValue<string>());
+        Assert.Equal("featuredPost", paths["/featured"]!["post"]!["operationId"]!.GetValue<string>());
+        Assert.Equal("importGet", paths["/import"]!["get"]!["operationId"]!.GetValue<string>());
+        Assert.Equal("importPut", paths["/import"]!["put"]!["operationId"]!.GetValue<string>());
+        Assert.Equal("storeProduct", paths["/products"]!["post"]!["operationId"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void DeclaresItsSecurityScheme()
     {
         var document = Generate([Route.Get("/products/{product}", endpoints.Show)], scheme: new BearerToken());

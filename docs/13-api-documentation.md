@@ -50,7 +50,9 @@ A resource, a `RawResponse` or the `Json` of a `ResourceResponse` is described f
 string written as an RFC 3339 date-time, as `DateTimeConfiguration` outputs dates by default, gets
 `"format": "date-time"`. Each model reached gets a component schema, with an example from its factory. Routes without
 methods, `[Hidden]` routes, `Route.File()` and lambdas without `[Endpoint]` are left out and
-listed in the command output. Two operations with the same `operationId` stop the generation.
+listed in the command output. A method serving several operations, such as one route answering both `GET` and
+`POST`, suffixes its `operationId` with each HTTP method (`callHookGet`, `callHookPost`). Two other operations with
+the same `operationId` stop the generation.
 `new BearerToken()` or `new ApiToken(headerName)` as `securityScheme` declares the authentication.
 
 ## TypeScript types

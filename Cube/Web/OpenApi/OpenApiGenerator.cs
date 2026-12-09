@@ -27,6 +27,7 @@ public sealed partial class OpenApiGenerator(OpenApiConfiguration configuration)
         var schemas = new SchemaBuilder();
         var paths = new JsonObject();
         var operationIds = new Dictionary<string, string>();
+        var sharedCallbacks = SharedCallbacksOf(routes.Where(route => SkipReasonOf(route) is null));
 
         foreach (var route in routes)
         {
@@ -42,6 +43,12 @@ public sealed partial class OpenApiGenerator(OpenApiConfiguration configuration)
                 log($"{method,-7} {route.Path}");
                 var operation = OperationOf(route, schemas, log);
                 var operationId = operation["operationId"]!.GetValue<string>();
+                if (sharedCallbacks.Contains(route.Callback.Method))
+                {
+                    operationId += PascalCase(method);
+                    operation["operationId"] = operationId;
+                }
+
                 var location = $"{method} {path}";
                 if (operationIds.TryGetValue(operationId, out var existingLocation))
                     throw new InvalidOperationException($"Duplicate operationId [{operationId}] for {existingLocation} and {location}, give each its own callback method or [Endpoint(OperationId = ...)]");
@@ -81,6 +88,16 @@ public sealed partial class OpenApiGenerator(OpenApiConfiguration configuration)
 
         return root;
     }
+
+    // A method serving several operations would give each the same operationId: they are told apart by their HTTP method
+    static HashSet<MethodInfo> SharedCallbacksOf(IEnumerable<Route> routes) =>
+        [.. routes
+            .SelectMany(route => route.Methods.Select(_ => route.Callback.Method))
+            .GroupBy(method => method)
+            .Where(operations => operations.Count() > 1)
+            .Select(operations => operations.Key)];
+
+    static string PascalCase(string httpMethod) => httpMethod[..1].ToUpperInvariant() + httpMethod[1..].ToLowerInvariant();
 
     static string? SkipReasonOf(Route route)
     {
