@@ -44,8 +44,8 @@ public class Request
 
         Method = method.ToUpperInvariant();
         Path = NormalizePath(queryStart < 0 ? path : path[..queryStart]);
-        Query = Normalize(Merge(parsedQuery, query ?? NoValues));
-        this.post = post is { Count: > 0 } ? Normalize(post) : null;
+        Query = Merge(parsedQuery, query ?? NoValues);
+        this.post = post is { Count: > 0 } ? new Dictionary<string, object?>(post) : null;
         this.headers = new Dictionary<string, string>(headers ?? NoStrings, StringComparer.OrdinalIgnoreCase);
         this.body = body;
         this.rawBody = rawBody ?? Encoding.UTF8.GetBytes(body);
@@ -137,13 +137,13 @@ public class Request
             if (isMultipart)
             {
                 var form = await http.ReadFormAsync(context.RequestAborted);
-                return new LoadedBody([], Normalize(FromForm(form)), await UploadsOf(form, context.RequestAborted));
+                return new LoadedBody([], FromForm(form), await UploadsOf(form, context.RequestAborted));
             }
 
             using var bodyBytes = new MemoryStream();
             await http.Body.CopyToAsync(bodyBytes, context.RequestAborted);
             var rawBody = bodyBytes.ToArray();
-            var post = http.HasFormContentType ? Normalize(ParseQueryString(Encoding.UTF8.GetString(rawBody))) : null;
+            var post = http.HasFormContentType ? ParseQueryString(Encoding.UTF8.GetString(rawBody)) : null;
             return new LoadedBody(rawBody, post, NoUploads);
         }
         catch (Microsoft.AspNetCore.Http.BadHttpRequestException exception) when (exception.StatusCode == StatusCode.ContentTooLarge)
@@ -383,21 +383,6 @@ public class Request
                 group => group.Any(field => field.Key.EndsWith("[]")) || group.Sum(field => field.Value.Count) > 1
                     ? (object?)group.SelectMany(field => field.Value).Select(value => (object?)value).ToList()
                     : group.Single().Value.ToString());
-
-    static IReadOnlyDictionary<string, object?> Normalize(IReadOnlyDictionary<string, object?> values) =>
-        values.ToDictionary(entry => entry.Key, entry => ToScalar(entry.Value));
-
-    static object? ToScalar(object? value) => value switch
-    {
-        string text => text.ToLowerInvariant() switch
-        {
-            "null" => null,
-            "false" or "off" => false,
-            "true" or "on" => true,
-            _ => text,
-        },
-        _ => value,
-    };
 
     sealed record LoadedBody(byte[] RawBody, IReadOnlyDictionary<string, object?>? Post, IReadOnlyList<Upload> Uploads);
 

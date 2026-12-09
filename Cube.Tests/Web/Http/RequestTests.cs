@@ -31,6 +31,16 @@ public sealed class RawScanRequest : Request
     public override Rule GetRules() => Param.String(trim: false);
 }
 
+public sealed class SubscribeRequest : Request
+{
+    public override Rule GetRules() => Param.Object(new()
+    {
+        ["email"] = Param.String(),
+        ["newsletter"] = Param.Boolean().Default(false),
+        ["referrer_id"] = Param.Integer(nullable: true).Optional(),
+    });
+}
+
 public class RequestTests
 {
     static readonly Dictionary<string, string> JsonHeaders = new() { ["Content-Type"] = "application/json" };
@@ -38,18 +48,41 @@ public class RequestTests
     static Request Json(string body, string path = "/products") => new("POST", path, headers: JsonHeaders, body: body);
 
     [Fact]
-    public void PathAndQueryStringAreSplitAndNormalized()
+    public void PathAndQueryStringAreSplitAndKeptAsSent()
     {
         var request = new Request("get", "/products/?page=2&active=TRUE&deleted=off&note=null&ids[]=1&ids[]=2");
 
         Assert.Equal("GET", request.Method);
         Assert.Equal("/products", request.Path);
         Assert.Equal("2", request.Query["page"]);
-        Assert.Equal(true, request.Query["active"]);
-        Assert.Equal(false, request.Query["deleted"]);
-        Assert.Null(request.Query["note"]);
+        Assert.Equal("TRUE", request.Query["active"]);
+        Assert.Equal("off", request.Query["deleted"]);
+        Assert.Equal("null", request.Query["note"]);
         Assert.Equal(new List<object?> { "1", "2" }, request.Query["ids"]);
         Assert.Equal("/", new Request(path: "/").Path);
+    }
+
+    [Theory]
+    [InlineData("email=ada@shop.test&newsletter=on&referrer_id=12", true, 12L)]
+    [InlineData("email=ada@shop.test&referrer_id=null", false, null)]
+    [InlineData("email=ada@shop.test&newsletter=false", false, null)]
+    public void AFormIsReadByTheRulesOfItsRequest(string form, bool newsletter, long? referrer)
+    {
+        var request = Request.FromRequest<SubscribeRequest>(new Request("POST", $"/subscribe?{form}"));
+
+        Assert.True(request.IsValid());
+        Assert.Equal(newsletter, request.Validated<bool>("newsletter"));
+        Assert.Equal(referrer, request.Validated<long?>("referrer_id"));
+    }
+
+    [Fact]
+    public void AStringRuleKeepsTheWordsAFormSends()
+    {
+        var request = Request.FromRequest<SubscribeRequest>(new Request("POST", "/subscribe?email=null&newsletter=banana"));
+
+        Assert.Equal("null", request.Query["email"]);
+        Assert.False(request.IsValid());
+        Assert.Equal("null", Request.FromRequest<SubscribeRequest>(new Request("POST", "/subscribe?email=null")).Validated("email"));
     }
 
     [Fact]
@@ -229,7 +262,7 @@ public class RequestTests
         Assert.Equal("/files/a%2Fb", request.Path);
         Assert.Equal("2", request.Query["page"]);
         Assert.Equal("Lamp", request.Post["name"]);
-        Assert.Equal(true, request.Post["active"]);
+        Assert.Equal("on", request.Post["active"]);
         Assert.Equal("name=Lamp&active=on", request.Body);
         Assert.Equal("abc", request.Cookies["session"]);
         Assert.Equal("127.0.0.1", request.Ip);

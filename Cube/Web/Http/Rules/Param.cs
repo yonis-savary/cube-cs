@@ -9,21 +9,32 @@ namespace Cube.Web.Http.Rules;
 public sealed partial class Param : Rule<Param>
 {
     static readonly string[] TrueWords = ["on", "true", "yes", "1"];
+    static readonly string[] FalseWords = ["off", "false", "no", "0"];
 
-    public Param(bool nullable = false)
+    public Param(bool nullable = false) : this(nullable, readsNullWord: false)
+    {
+    }
+
+    // A form cannot send null: a typed rule reads the word "null" as null, which no number, boolean or date can be
+    Param(bool nullable, bool readsNullWord)
     {
         IsNullable = nullable;
+        if (readsNullWord)
+            WithTransformer(value => value is string text && text.Equals("null", StringComparison.OrdinalIgnoreCase) ? null : value);
+
         WithCondition(value => IsNullable || value is not null, "{key} cannot be null");
     }
 
+    static Param Typed(bool nullable) => new(nullable, readsNullWord: true);
+
     public static Param Integer(bool nullable = false) =>
-        new Param(nullable)
+        Typed(nullable)
             .WithValueCondition(value => ToInteger(value) is not null, "{key} must be an integer, got {value}")
             .WithValueTransformer(value => ToInteger(value))
             .WithMetadata(Type("integer"));
 
     public static Param Float(bool nullable = false) =>
-        new Param(nullable)
+        Typed(nullable)
             .WithValueCondition(value => ToFloat(value) is not null, "{key} must be a float, got {value}")
             .WithValueTransformer(value => ToFloat(value))
             .WithMetadata(Type("float"));
@@ -41,9 +52,9 @@ public sealed partial class Param : Rule<Param>
     }
 
     public static Param Boolean(bool nullable = false) =>
-        new Param(nullable)
-            .WithValueCondition(IsScalar, "{key} must be a boolean, got {value}")
-            .WithValueTransformer(value => value is bool boolean ? boolean : TrueWords.Contains(ValidationStep.Describe(value).ToLowerInvariant()))
+        Typed(nullable)
+            .WithValueCondition(value => ToBoolean(value) is not null, "{key} must be a boolean, got {value}")
+            .WithValueTransformer(ToBoolean)
             .WithMetadata(Type("boolean"));
 
     public static Param Email(bool nullable = false) =>
@@ -61,18 +72,18 @@ public sealed partial class Param : Rule<Param>
     }
 
     public static Param Uuid(bool nullable = false) =>
-        new Param(nullable)
+        Typed(nullable)
             .WithValueCondition(value => value is string text && UuidPattern().IsMatch(text), "{key} must be an UUID, got [{value}]")
             .WithMetadata(Type("uuid"));
 
     public static Param Date(bool nullable = false) =>
-        new Param(nullable)
+        Typed(nullable)
             .WithValueCondition(value => value is string text && IsDate(text), "{key} must be a Date (yyyy-mm-dd, an existing day), got [{value}]")
             .WithMetadata(Type("date"));
 
     public static Param Datetime(bool nullable = false, bool addTimeIfMissing = false)
     {
-        var rule = new Param(nullable);
+        var rule = Typed(nullable);
 
         if (addTimeIfMissing)
             rule.WithValueTransformer(value => value is string text && DatePattern().IsMatch(text) ? $"{text} 00:00:00" : value);
@@ -148,6 +159,17 @@ public sealed partial class Param : Rule<Param>
 
     static bool IsScalar(object? value) =>
         value is string or bool or sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal;
+
+    static object? ToBoolean(object? value)
+    {
+        if (value is bool boolean)
+            return boolean;
+        if (!IsScalar(value))
+            return null;
+
+        var word = ValidationStep.Describe(value).ToLowerInvariant();
+        return TrueWords.Contains(word) ? true : FalseWords.Contains(word) ? false : null;
+    }
 
     static object? ToInteger(object? value) => value switch
     {

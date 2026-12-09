@@ -2,8 +2,8 @@
 
 # Requests and validation
 
-`Request` normalizes the input once: `"true"`/`"on"`, `"false"`/`"off"` and `"null"` (any case) in
-the query string and in a form become real values, and a JSON object body fills `Post`. A key sent
+`Request` keeps the query string and the form values as sent, as strings: the rules of a request
+read them as numbers, booleans or `null`. A JSON object body fills `Post`. A key sent
 more than once, or ending in `[]` (`tag=lamp&tag[]=desk`), gives the list of its values under its name
 without brackets (`tag`). A request class declares its rules
 
@@ -47,7 +47,7 @@ JSON list included) or `RawBody` (the raw string).
 |---|---|
 | `Param.String(trim, nullable)` | any scalar, as a trimmed string |
 | `Param.Integer()`, `Param.Float()` | a number or a numeric string, as `long` or `double` |
-| `Param.Boolean()` | any scalar: `true`, `"on"`, `"true"`, `"yes"`, `"1"` are `true` |
+| `Param.Boolean()` | `true`, `"on"`, `"true"`, `"yes"`, `"1"` as `true`; `false`, `"off"`, `"false"`, `"no"`, `"0"` as `false` (any case); refuses any other value |
 | `Param.Email()`, `Uuid()`, `Date()`, `Datetime(addTimeIfMissing)` | a string in that format, kept as is |
 | `Param.Url(nullable, schemes)` | an `http` or `https` URL of at most 2048 characters, or one without a scheme (`example.org/page`), kept as is; `schemes: ["ftp"]` replaces the accepted schemes |
 | `Param.Object(rules)`, `Param.Array(rule)`, `Param.AnyKeyObject(rule)` | an object, a list, a map with unknown keys |
@@ -56,6 +56,21 @@ A rule is required unless `.Optional()`, and refuses `null` unless `nullable`. R
 `.Default(value)`, `.InArray(...)`, `.IsBetween(min, max)`, `.WithCondition(check, "{key} must be even, got {value}")`,
 `.WithValueCondition(...)` (lets `null` through) and `.WithTransformer(...)`. Objects add `With`,
 `Without`, `WithOptionalKeys` and `WithRequiredKeys`, lists `MinSize`, `MaxSize` and `Size`.
+
+An HTML form only sends strings. A checked checkbox sends `on` and an unchecked one sends nothing,
+so give its rule a default. `Integer`, `Float`, `Boolean`, `Uuid`, `Date` and `Datetime` read the
+word `"null"` (any case) as `null`; `Param.String()` keeps it as the text `"null"`:
+
+```csharp
+public sealed class SubscribeRequest : Request
+{
+    public override Rule GetRules() => Param.Object(new()
+    {
+        ["newsletter"] = Param.Boolean().Default(false),                // checkbox: "on", or absent
+        ["referrer_id"] = Param.Integer(nullable: true).Optional(),     // hidden input: "12" or "null"
+    });
+}
+```
 
 A route validates its request with `ValidateAsync()`, so `Param.Model()` and `Param.Exists()` read
 the database without holding a thread; `Validate()` runs the same rules synchronously. A step of

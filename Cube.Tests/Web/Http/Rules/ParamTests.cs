@@ -72,10 +72,33 @@ public class ParamTests
     [InlineData("1", true)]
     [InlineData(1L, true)]
     [InlineData("no", false)]
+    [InlineData("off", false)]
+    [InlineData("FALSE", false)]
+    [InlineData("0", false)]
     [InlineData(0L, false)]
-    public void BooleanReadsTruthyWords(object value, bool expected)
+    public void BooleanReadsTruthyAndFalsyWords(object value, bool expected)
     {
         Assert.Equal(expected, Valid(Param.Boolean(), value));
+    }
+
+    [Theory]
+    [InlineData("banana")]
+    [InlineData("")]
+    [InlineData(2L)]
+    public void BooleanRefusesOtherValues(object value)
+    {
+        Assert.StartsWith("field must be a boolean", Error(Param.Boolean(), value));
+    }
+
+    [Fact]
+    public void TypedRulesReadTheNullWordAsNull()
+    {
+        Assert.Null(Valid(Param.Integer(nullable: true), "null"));
+        Assert.Null(Valid(Param.Float(nullable: true), "NULL"));
+        Assert.Null(Valid(Param.Boolean(nullable: true), "null"));
+        Assert.Null(Valid(Param.Date(nullable: true), "null"));
+        Assert.Equal("field cannot be null", Error(Param.Integer(), "null"));
+        Assert.Equal("null", Valid(Param.String(nullable: true), "null"));
     }
 
     [Fact]
