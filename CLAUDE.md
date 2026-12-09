@@ -2,7 +2,8 @@
 
 A database-first, back-end web framework for .NET 10, where everything is discovered from the
 code. It started as a port of [Cube](https://github.com/yonis-savary/cube), the PHP framework whose
-philosophy it keeps. See [README.md](./README.md) for usage and [ROADMAP.md](./ROADMAP.md) for its known limitations and what is planned.
+philosophy it keeps. See [README.md](./README.md) for usage and [ROADMAP.md](./ROADMAP.md) for its
+known limitations and what is planned.
 
 ## Commands
 
