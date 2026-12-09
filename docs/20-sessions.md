@@ -34,8 +34,8 @@ A request is HTTPS when its scheme is, or when a trusted proxy of the `RouterCon
 `X-Forwarded-Proto: https`: the header is ignored from any other address, as a client could send it.
 Behind a proxy that terminates TLS, list it in `trustedProxies` or set `secureCookie: true`.
 
-Both stores take a `lifetime` (24 minutes, PHP's default), counted from the last request that
-used the session. The memory store loses its sessions when the process stops, and is not shared
+Every store takes a `lifetime`, one hour by default, counted from the last request that used the
+session: `new SessionConfiguration(store: new RedisSessionStore(lifetime: TimeSpan.FromHours(8)))`. The memory store loses its sessions when the process stops, and is not shared
 between two instances of the application: use `DatabaseSessionStore` or `RedisSessionStore` behind
 a load balancer. The database store creates its `__cube_session` table on first use, through the
 `Plan` of the database, and purges expired rows when it stores a new session. The Redis store keeps

@@ -11,7 +11,7 @@ public sealed class SessionConfiguration(
     SameSiteMode sameSite = SameSiteMode.Lax,
     bool? secureCookie = null) : ConfigurationElement<SessionConfiguration>
 {
-    public static readonly TimeSpan DefaultLifetime = TimeSpan.FromMinutes(24);
+    public static readonly TimeSpan DefaultLifetime = TimeSpan.FromHours(1);
 
     public string Namespace { get; } = @namespace != "" ? @namespace : throw new ArgumentException("A session namespace cannot be empty", nameof(@namespace));
 

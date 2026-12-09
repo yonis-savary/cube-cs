@@ -16,6 +16,12 @@ public class SessionTests
         new("GET", "/", cookies: id is null ? null : new Dictionary<string, string> { ["cube_session"] = id }, scheme: scheme);
 
     [Fact]
+    public void ASessionLastsAnHourByDefault()
+    {
+        Assert.Equal(TimeSpan.FromHours(1), new MemorySessionStore().Lifetime);
+    }
+
+    [Fact]
     public void AnUntouchedSessionStoresNothing()
     {
         var store = new MemorySessionStore();
