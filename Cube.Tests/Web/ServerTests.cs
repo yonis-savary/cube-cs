@@ -98,4 +98,62 @@ public class ServerTests
         Assert.Contains("httponly", cookie);
         Assert.False(File.Exists(temporaryFile));
     }
+
+    static DefaultHttpContext Multipart(string contentType, string body)
+    {
+        var context = Context("POST", "/products");
+        context.Request.ContentType = contentType;
+        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
+        return context;
+    }
+
+    [Theory]
+    [InlineData("multipart/form-data", "--cube\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nLamp\r\n--cube--\r\n")]
+    [InlineData("multipart/form-data; boundary=cube", "--cube\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nLa")]
+    [InlineData("multipart/form-data; boundary=cube", "--cube\r\nContent-Disposition: form-data; name=\"name\"\r\n")]
+    public async Task AMalformedMultipartBodyAnswers400(string contentType, string body)
+    {
+        var context = Multipart(contentType, body);
+
+        var provider = await Handle(context, Route.Post("/products", (Request request) => request.Post.Count));
+
+        Assert.Equal(400, context.Response.StatusCode);
+        Assert.DoesNotContain(provider.Lines, line => line.Level == LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task AFormOverTheValueCountLimitAnswers400()
+    {
+        var fields = string.Concat(Enumerable.Range(0, 1025).Select(index =>
+            $"--cube\r\nContent-Disposition: form-data; name=\"tag{index}\"\r\n\r\nlamp\r\n"));
+        var context = Multipart("multipart/form-data; boundary=cube", fields + "--cube--\r\n");
+
+        await Handle(context, Route.Post("/products", (Request request) => request.Post.Count));
+
+        Assert.Equal(400, context.Response.StatusCode);
+    }
+
+    sealed class BrokenBody(int status) : MemoryStream
+    {
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            throw new BadHttpRequestException("Unexpected end of request content.", status);
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            throw new BadHttpRequestException("Unexpected end of request content.", status);
+    }
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(408)]
+    public async Task ABodyTheServerCannotReadAnswersTheStatusOfItsError(int status)
+    {
+        var context = Context("POST", "/products");
+        context.Request.ContentType = "application/json";
+        context.Request.Body = new BrokenBody(status);
+
+        var provider = await Handle(context, Route.Post("/products", (Request request) => request.Body));
+
+        Assert.Equal(status, context.Response.StatusCode);
+        Assert.DoesNotContain(provider.Lines, line => line.Level == LogLevel.Error);
+    }
 }

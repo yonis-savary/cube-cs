@@ -77,6 +77,10 @@ run: a request that ends in `404` never pays for its body. A body larger than
 new RouterConfiguration(maxBodySize: 50 * 1024 * 1024);   // 4 MiB by default, uploads included
 ```
 
+A body cube-cs cannot read answers `400`, before the handler runs as well: a multipart form with no
+boundary or a truncated part, a form over the ASP.NET Core form limits (1024 values, 2048-byte
+keys...), or a request whose content ends before its announced length.
+
 Reading `Body`, `RawBody`, `Post` or `Uploads` before that throws; `await request.LoadBodyAsync()`
 reads it, and `IsBodyLoaded` tells whether it is read. A `Request` you build yourself, in a test,
 holds its body already.

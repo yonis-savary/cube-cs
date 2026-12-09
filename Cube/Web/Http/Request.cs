@@ -150,7 +150,24 @@ public class Request
         {
             throw TooLarge(maxBodySize);
         }
+        catch (Microsoft.AspNetCore.Http.BadHttpRequestException exception)
+        {
+            throw new ResponseException(Response.Text(exception.Message, exception.StatusCode));
+        }
+        // A malformed multipart body, or one over the form limits (value count, key length...)
+        catch (InvalidDataException)
+        {
+            throw Malformed();
+        }
+        // A truncated multipart part: the multipart reader throws it, unlike a disk or connection failure
+        catch (IOException exception) when (exception.Source == typeof(MultipartReader).Assembly.GetName().Name)
+        {
+            throw Malformed();
+        }
     }
+
+    static ResponseException Malformed() =>
+        new(Response.Text("The request body is malformed", StatusCode.BadRequest));
 
     static ResponseException TooLarge(long maxBodySize) =>
         new(Response.Text($"The request body exceeds the limit of {maxBodySize} bytes", StatusCode.ContentTooLarge));
