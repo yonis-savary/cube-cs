@@ -44,13 +44,25 @@ plain classes that do not extend it.
 
 ## Environment
 
-`AppEnvironment` holds the process environment variables, overridden by the `.env` file of the
-working directory. It reads the file the way Cube PHP does:
+`AppEnvironment` holds the process environment variables, completed by the `.env` file of the
+working directory: a variable of the process wins over the file, so a forgotten `.env` never hides
+the configuration of a container. The file follows the format of dotenv and Docker Compose, and
+every value stays the string written:
 
-- `KEY=value` lines and `#` comments;
-- quotes removed, and a quoted value kept as written;
-- `true`, `on` and `yes` read as `"1"`, and `false`, `off`, `no`, `none` and `null` read as `""`;
-- a missing file is ignored, and an invalid line throws a `FormatException` with its number.
+```sh
+# a comment
+export DB_HOST=db.local           # "export" is ignored, and so is a comment after a space
+HOME_URL=http://shop.test/#top    # a "#" without a space before it is part of the value
+GREETING="Hello\nworld"           # double quotes read \n, \r, \t, \" and \\
+PATTERN='C:\no\escape'            # single quotes keep everything as written
+JWT_KEY="-----BEGIN PRIVATE KEY-----
+MIIEvQIBADANBgkqhkiG9w0BAQEFAASC
+-----END PRIVATE KEY-----"         # a quoted value spans several lines
+```
+
+A missing file is ignored. An invalid line, or a quote never closed, throws a `FormatException`
+with its line number but without its content, which may be a secret. Booleans are read by the
+configuration that uses them: `CorsConfiguration` takes `1`, `true`, `on` or `yes` as true.
 
 Import the helpers once in your application to call them like Cube's global functions
 

@@ -115,5 +115,6 @@ data needs a migration:
 | Passwords | bcrypt hashes (`$2y$`) no longer verify: cube-cs hashes with PBKDF2-HMAC-SHA512, in 84 characters | widen the password column to at least 84 characters, and have every user reset their password |
 | Migrations | a migration is recorded under its class name, where Cube PHP recorded its file name | rename the recorded rows (`UPDATE <migration table> SET name = 'CreateCarrier' WHERE name = '2025_12_01_120000_create_carrier.php'`), or override `Name` with the file name |
 | Sessions | sessions last one hour of inactivity, instead of 24 minutes | give the store a `lifetime` to keep another duration |
+| `.env` | values stay as written (`true` is no longer `"1"`, `null` no longer `""`), and process variables win over the file | compare `Env()` values with the words your `.env` holds, and remove from the process environment what the file must set |
 
 Encrypted values keep their format: cube-cs decrypts what Cube PHP encrypted with the same `APP_KEY`.
