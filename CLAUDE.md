@@ -1,7 +1,8 @@
 # cube-cs
 
-C# port of [Cube](https://github.com/yonis-savary/cube), a back-end-only web framework, targeting
-.NET 10. See [README.md](./README.md) for usage and [ROADMAP.md](./ROADMAP.md) for what is planned.
+A database-first, back-end web framework for .NET 10, where everything is discovered from the
+code. It started as a port of [Cube](https://github.com/yonis-savary/cube), the PHP framework whose
+philosophy it keeps. See [README.md](./README.md) for usage and [ROADMAP.md](./ROADMAP.md) for its known limitations and what is planned.
 
 ## Commands
 
