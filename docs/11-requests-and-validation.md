@@ -49,7 +49,7 @@ JSON list included) or `RawBody` (the raw string).
 | `Param.Integer()`, `Param.Float()` | a number or a numeric string, as `long` or `double` |
 | `Param.Boolean()` | any scalar: `true`, `"on"`, `"true"`, `"yes"`, `"1"` are `true` |
 | `Param.Email()`, `Uuid()`, `Date()`, `Datetime(addTimeIfMissing)` | a string in that format, kept as is |
-| `Param.Url(nullable, schemes)` | an `http` or `https` URL, or one without a scheme (`example.org/page`), kept as is; `schemes: ["ftp"]` replaces the accepted schemes |
+| `Param.Url(nullable, schemes)` | an `http` or `https` URL of at most 2048 characters, or one without a scheme (`example.org/page`), kept as is; `schemes: ["ftp"]` replaces the accepted schemes |
 | `Param.Object(rules)`, `Param.Array(rule)`, `Param.AnyKeyObject(rule)` | an object, a list, a map with unknown keys |
 
 A rule is required unless `.Optional()`, and refuses `null` unless `nullable`. Rules chain

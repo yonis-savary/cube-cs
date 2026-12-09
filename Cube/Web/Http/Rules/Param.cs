@@ -188,9 +188,13 @@ public sealed partial class Param : Rule<Param>
     static bool IsDate(string text) =>
         DatePattern().IsMatch(text) && DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
+    // Browsers and servers commonly stop at 2048 characters; the pattern runs in linear time, still
+    // a body of several megabytes made of one field would hold a request for hundreds of milliseconds
+    const int MaxUrlLength = 2048;
+
     static bool IsUrl(string text, string[] schemes)
     {
-        if (!UrlPattern().IsMatch(text))
+        if (text.Length > MaxUrlLength || !UrlPattern().IsMatch(text))
             return false;
 
         var scheme = SchemePattern().Match(text) is { Success: true } match ? match.Groups[1].Value : null;

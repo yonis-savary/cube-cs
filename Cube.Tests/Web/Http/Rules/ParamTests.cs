@@ -79,6 +79,16 @@ public class ParamTests
     }
 
     [Fact]
+    public void AnUrlIsAtMost2048CharactersLong()
+    {
+        var path = "https://example.org/";
+
+        Assert.Equal(2048, ((string)Valid(Param.Url(), path + new string('a', 2048 - path.Length))!).Length);
+        Assert.False(Param.Url().Validate(path + new string('a', 2049 - path.Length), "field").IsValid);
+        Assert.False(Param.Url().Validate(new string(':', 4 * 1024 * 1024), "field").IsValid);
+    }
+
+    [Fact]
     public void FormatsAreChecked()
     {
         Assert.Equal("ada@example.org", Valid(Param.Email(), "ada@example.org"));
