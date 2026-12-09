@@ -1,4 +1,4 @@
-[← Unix socket server](./31-unix-socket-server.md) · [Contents](./README.md) · [Differences from Cube PHP →](./33-differences-from-cube-php.md)
+[← Unix socket server](./31-unix-socket-server.md) · [Contents](./README.md)
 
 # Testing
 
@@ -50,4 +50,4 @@ response sets are sent with the next requests, so a test logs in and then calls 
 assertion to chain. A wrong status fails with the body, which usually tells why. `Json()` and
 `Json<T>()` read the body for finer checks.
 
-[← Unix socket server](./31-unix-socket-server.md) · [Contents](./README.md) · [Differences from Cube PHP →](./33-differences-from-cube-php.md)
+[← Unix socket server](./31-unix-socket-server.md) · [Contents](./README.md)

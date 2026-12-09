@@ -38,4 +38,3 @@ Read in order, from the foundations to the most specific subsystems.
 30. [HTTP client](./30-http-client.md)
 31. [Unix socket server](./31-unix-socket-server.md)
 32. [Testing](./32-testing.md)
-33. [Differences from Cube PHP](./33-differences-from-cube-php.md)

@@ -58,9 +58,6 @@ public sealed class ProductController : Controller
 | Background work | [storage and cache](./docs/19-storage-and-caching.md), [queues](./docs/28-queues.md), [schedules](./docs/27-schedules.md), [websockets relayed across instances](./docs/29-websockets.md) |
 | [Testing](./docs/32-testing.md) | `Cube.Testing` calls your routes without an HTTP server |
 
-Coming from Cube PHP? [Differences from Cube PHP](./docs/33-differences-from-cube-php.md) maps each
-of its APIs to its counterpart.
-
 ## Building cube-cs
 
 Docker is enough: the Makefile runs the .NET 10 SDK in a container. With a local SDK, pass
