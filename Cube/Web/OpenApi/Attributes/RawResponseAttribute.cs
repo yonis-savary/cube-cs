@@ -4,10 +4,8 @@ using System.Text.RegularExpressions;
 namespace Cube.Web.OpenApi.Attributes;
 
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class, AllowMultiple = true)]
-public sealed partial class RawResponseAttribute : ResponseAttribute
+public sealed partial class RawResponseAttribute : JsonExampleResponseAttribute
 {
-    public string? Json { get; init; }
-
     public string? File { get; init; }
 
     internal override JsonObject Describe(SchemaBuilder schemas)
@@ -19,7 +17,7 @@ public sealed partial class RawResponseAttribute : ResponseAttribute
             throw new InvalidOperationException($"A [{MimeType}] raw response needs its Json or its File");
 
         var data = JsonNode.Parse(Json ?? ReadFile(File!));
-        return WithContent(new JsonObject { ["schema"] = schemas.FromData(data) });
+        return WithContent(new JsonObject { ["schema"] = schemas.FromExample(data, DeclaredKeys, $"The [{Status}] raw response", "its example") });
     }
 
     static string ReadFile(string file)

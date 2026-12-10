@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 namespace Cube.Web.OpenApi.Attributes;
 
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class, AllowMultiple = true)]
-public sealed class ResourceResponseAttribute(Type resource) : ResponseAttribute
+public sealed class ResourceResponseAttribute(Type resource) : JsonExampleResponseAttribute
 {
     public Type Resource { get; } = resource;
 
@@ -12,8 +12,6 @@ public sealed class ResourceResponseAttribute(Type resource) : ResponseAttribute
     public string[] With { get; init; } = [];
 
     public string? Key { get; init; }
-
-    public string? Json { get; init; }
 
     internal override JsonObject Describe(SchemaBuilder schemas)
     {
@@ -33,20 +31,15 @@ public sealed class ResourceResponseAttribute(Type resource) : ResponseAttribute
         if (siblings.ContainsKey(Key))
             throw new InvalidOperationException($"The Json of the [{Resource.Name}] response already holds the key [{Key}] the resource goes in");
 
-        var properties = new JsonObject { [Key] = schema };
+        var wrapped = schemas.FromExample(siblings, DeclaredKeys, $"The [{Resource.Name}] response", "its Json");
+        var properties = wrapped["properties"]!.AsObject();
+        properties.Insert(0, Key, schema);
+        wrapped["required"] = new JsonArray([.. properties.Where(property => !OptionalKeys.Contains(property.Key)).Select(property => (JsonNode?)property.Key)]);
+
         var wrappedExample = new JsonObject { [Key] = example };
         foreach (var (name, value) in siblings)
-        {
-            properties[name] = schemas.FromData(value);
             wrappedExample[name] = value?.DeepClone();
-        }
 
-        var wrapped = new JsonObject
-        {
-            ["type"] = "object",
-            ["properties"] = properties,
-            ["required"] = new JsonArray([.. properties.Select(property => (JsonNode?)property.Key)]),
-        };
         return WithContent(new JsonObject { ["schema"] = wrapped, ["example"] = wrappedExample });
     }
 }

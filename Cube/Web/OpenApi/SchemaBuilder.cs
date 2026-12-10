@@ -137,18 +137,33 @@ internal sealed partial class SchemaBuilder
         var resource = (ModelResource)Injector.Instance.Instanciate(resourceType);
         var tree = RelationTree.From(relations);
         var example = ExampleOf(resource, ExampleModel(resource.ModelType, tree));
+
+        var declared = new DeclaredKeys(
+            resourceType.GetCustomAttribute<NullableKeysAttribute>()?.Keys ?? [],
+            resourceType.GetCustomAttribute<OptionalKeysAttribute>()?.Keys ?? [],
+            resourceType.GetCustomAttribute<MapKeysAttribute>()?.Keys ?? []);
+        var schema = FromExample(example, declared, $"[{resourceType.Name}]", "what its ToOutput() answers", NullableColumnPaths(resource, tree, example));
+        return (schema, example);
+    }
+
+    public JsonObject FromExample(JsonNode? example, DeclaredKeys declared, string owner, string source, IEnumerable<string>? inferredNullable = null)
+    {
         var schema = FromData(example);
+        WithMaps(schema, declared.Maps, "");
 
-        var declaredNullableKeys = resourceType.GetCustomAttribute<NullableKeysAttribute>()?.Keys ?? [];
-        var optionalKeys = resourceType.GetCustomAttribute<OptionalKeysAttribute>()?.Keys ?? [];
         var knownPaths = PathsOf(schema, "").ToHashSet();
-        var objectPaths = ObjectPathsOf(schema, "").ToHashSet();
-        var unknownKey = declaredNullableKeys.Concat(optionalKeys).FirstOrDefault(key => !knownPaths.Contains(key) && objectPaths.Contains(ParentPathOf(key)));
+        var objectPaths = PathsWhere(schema, "", child => child["properties"] is JsonObject).ToHashSet();
+        var unknownKey = declared.All.FirstOrDefault(key => !knownPaths.Contains(key) && objectPaths.Contains(ParentPathOf(key)));
         if (unknownKey is not null)
-            throw new InvalidOperationException($"[{resourceType.Name}] declares the key [{unknownKey}], which is not in what its ToOutput() answers");
+            throw new InvalidOperationException($"{owner} declares the key [{unknownKey}], which is not in {source}");
 
-        var nullableKeys = declaredNullableKeys.Concat(NullableColumnPaths(resource, tree, example)).ToList();
-        return (WithDeclaredKeys(schema, nullableKeys, optionalKeys, ""), example);
+        var mapPaths = PathsWhere(schema, "", child => child["additionalProperties"] is JsonObject).ToHashSet();
+        var notAnObject = declared.Maps.FirstOrDefault(key => knownPaths.Contains(key) && !mapPaths.Contains(key));
+        if (notAnObject is not null)
+            throw new InvalidOperationException($"{owner} declares [{notAnObject}] as a map, but it is not an object in {source}");
+
+        var keys = declared.WithNullable(inferredNullable ?? []);
+        return WithDeclaredKeys(schema, keys.Nullable, keys.Optional, "");
     }
 
     static Model ExampleModel(Type modelType, RelationTree tree) =>
@@ -446,15 +461,29 @@ internal sealed partial class SchemaBuilder
         }
     }
 
-    // A key under a value the example leaves null, such as a relation not loaded, cannot be checked
-    static IEnumerable<string> ObjectPathsOf(JsonObject schema, string path)
+    // A map is described by the first of its values: the example shows one, the client gets any key
+    static void WithMaps(JsonObject schema, IReadOnlyList<string> mapKeys, string path)
     {
-        if (schema["properties"] is JsonObject)
+        if (mapKeys.Contains(path) && schema["properties"] is JsonObject properties)
+        {
+            var values = properties.Select(property => property.Value).OfType<JsonObject>().FirstOrDefault()?.DeepClone() ?? new JsonObject();
+            schema.Remove("properties");
+            schema["additionalProperties"] = values;
+        }
+
+        foreach (var (key, child) in ChildrenOf(schema))
+            WithMaps(child, mapKeys, path == "" ? key : $"{path}.{key}");
+    }
+
+    // A key under a value the example leaves null, such as a relation not loaded, cannot be checked: only object paths are
+    static IEnumerable<string> PathsWhere(JsonObject schema, string path, Func<JsonObject, bool> predicate)
+    {
+        if (predicate(schema))
             yield return path;
 
         foreach (var (key, child) in ChildrenOf(schema))
         {
-            foreach (var descendant in ObjectPathsOf(child, path == "" ? key : $"{path}.{key}"))
+            foreach (var descendant in PathsWhere(child, path == "" ? key : $"{path}.{key}", predicate))
                 yield return descendant;
         }
     }
@@ -485,6 +514,7 @@ internal sealed partial class SchemaBuilder
     {
         _ when schema["properties"] is JsonObject properties => properties.Select(property => (property.Key, (JsonObject)property.Value!)).ToList(),
         _ when schema["items"] is JsonObject items => [("*", items)],
+        _ when schema["additionalProperties"] is JsonObject values => [("*", values)],
         _ => [],
     };
 }

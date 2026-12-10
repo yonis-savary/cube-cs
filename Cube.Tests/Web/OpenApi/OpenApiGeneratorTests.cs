@@ -68,6 +68,12 @@ public sealed class AgencyCityProductResource : ModelResource<Product>
     public override object ToOutput(Product product) => new { id = product.Id, agency = product.Agency.IsLoaded ? new { city = "Lyon" } : null };
 }
 
+[MapKeys("labels")]
+public sealed class TranslatedProductResource : ModelResource<Product>
+{
+    public override object ToOutput(Product product) => new { id = product.Id, labels = new Dictionary<string, string> { ["fr"] = product.Name } };
+}
+
 [NullableKeys("country")]
 public sealed class MisdeclaredProductResource : ModelResource<Product>
 {
@@ -120,6 +126,12 @@ public class CatalogEndpoints
 
     [RawResponse(Status = StatusCode.Unauthorized, Description = "Token expired", Json = """{"error":"expired"}""")]
     public ProductStock Stock(Request request, string code) => new(0, null, DateOnly.MinValue);
+
+    [RawResponse(Json = """{"scores": {"alice": {"points": 3, "badge": "gold"}}, "meta": {"page": 1, "cursor": "c_42"}}""", MapKeys = ["scores"], NullableKeys = ["scores.*.badge", "meta.cursor"], OptionalKeys = ["meta.cursor"])]
+    public Response Leaderboard(Request request) => new();
+
+    [ResourceResponse(typeof(CatalogProductResource), Key = "product", Json = """{"secret": "whsec_abcdef", "tags": {"color": "red"}}""", NullableKeys = ["secret"], MapKeys = ["tags"])]
+    public Response Reveal(Request request) => new();
 
     [RawBody("text/csv")]
     public void Import(Request request)
@@ -356,6 +368,49 @@ public sealed class OpenApiGeneratorTests
             new SchemaBuilder().Resource(typeof(MisdeclaredProductResource), []));
 
         Assert.Contains("country", exception.Message);
+    }
+
+    [Fact]
+    public void AJsonExampleDeclaresItsMapsNullableAndOptionalKeys()
+    {
+        var schema = Generate([Route.Get("/leaderboard", endpoints.Leaderboard)])["paths"]!["/leaderboard"]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!;
+
+        var scores = schema["properties"]!["scores"]!;
+        Assert.Null(scores["properties"]);
+        Assert.Equal("""{"type":"object","properties":{"points":{"type":"integer"},"badge":{"type":["string","null"]}},"required":["points","badge"]}""", scores["additionalProperties"]!.ToJsonString());
+        Assert.Equal("""["page"]""", schema["properties"]!["meta"]!["required"]!.ToJsonString());
+        Assert.Equal("""["string","null"]""", schema["properties"]!["meta"]!["properties"]!["cursor"]!["type"]!.ToJsonString());
+        Assert.Equal("""["scores","meta"]""", schema["required"]!.ToJsonString());
+    }
+
+    [Fact]
+    public void TheJsonBesideAResourceDeclaresItsKeys()
+    {
+        var schema = Generate([Route.Get("/reveal", endpoints.Reveal)])["paths"]!["/reveal"]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!;
+
+        Assert.Equal("""["product","secret","tags"]""", schema["required"]!.ToJsonString());
+        Assert.Equal("""["string","null"]""", schema["properties"]!["secret"]!["type"]!.ToJsonString());
+        Assert.Equal("""{"type":"string"}""", schema["properties"]!["tags"]!["additionalProperties"]!.ToJsonString());
+    }
+
+    [Fact]
+    public void AResourceDeclaresItsMaps()
+    {
+        var (schema, _) = new SchemaBuilder().Resource(typeof(TranslatedProductResource), []);
+
+        Assert.Equal("""{"type":"object","additionalProperties":{"type":"string"}}""", schema["properties"]!["labels"]!.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("""{"name": "Lyon"}""", "country", "declares the key [country]")]
+    [InlineData("""{"name": "Lyon"}""", "name", "declares [name] as a map")]
+    public void AMapKeyMustBeAnObjectOfTheExample(string json, string mapKey, string message)
+    {
+        var attribute = new RawResponseAttribute { Json = json, MapKeys = [mapKey] };
+
+        var exception = Assert.Throws<InvalidOperationException>(() => attribute.Describe(new SchemaBuilder()));
+
+        Assert.Contains(message, exception.Message);
     }
 
     [Fact]

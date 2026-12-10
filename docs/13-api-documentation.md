@@ -44,7 +44,27 @@ public Response Import(Request request) => ...;
 | `RawResponse` | a JSON example (`Json` or `File`), or a binary body for another `MimeType` |
 | `NoContentResponse(description)` | a `204` |
 | `RawBody(mimeType)` | a binary request body |
-| `NullableKeys(...)`, `OptionalKeys(...)` | on a resource: keys its example does not show as nullable or optional, `*` for array items (`lines.*.note`) |
+| `NullableKeys(...)`, `OptionalKeys(...)`, `MapKeys(...)` | on a resource: keys its example does not show as nullable, optional or a map, `*` for array items and map values (`lines.*.note`) |
+
+### Nullable, optional and map keys
+
+Every key of an example is required, at every level, and typed from its value. What an example
+cannot show is declared: on a resource with the attributes above, and for the `Json` of a
+`RawResponse` or a `ResourceResponse` with their `NullableKeys`, `OptionalKeys` and `MapKeys`
+properties. Give a nullable key a non-null value in the example, so that its type is known:
+
+```csharp
+// {"scores": {"alice": {"points": 3, "badge": null}}, "cursor": "c_42"}
+[RawResponse(
+    Json = """{"scores": {"alice": {"points": 3, "badge": "gold"}}, "cursor": "c_42"}""",
+    MapKeys = ["scores"],                       // any player name, each value like alice's
+    NullableKeys = ["scores.*.badge", "cursor"],
+    OptionalKeys = ["cursor"])]
+public Response Leaderboard(Request request) => ...;
+```
+
+A map is described by its first value, as `additionalProperties`. A declared key the example does
+not hold, or a map key that is not an object, stops the generation.
 
 A relation in a model schema is an array of its model for a `HasMany`, and its model or `null` for
 a `HasOne`, unless its key is a non-null column with a foreign key to the target (`.NotNull().References<Product>("id")`):
