@@ -6,6 +6,28 @@ application's code, data or configuration, and say which. How this file is kept:
 
 ## Unreleased
 
+616ddfdf6 - Large uploads sent in chunks
+
+- `LargeUploadManager` receives a file larger than `MaxBodySize` in numbered chunks: `Start()` opens
+  a transfer with an unguessable token, `Find(token)` reopens it, `AddChunkAsync(index, content)`
+  stores a chunk and `FinishAsync(chunkCount, filename)` assembles them into an `Upload` you
+  `Move()` like a form upload. Your controller declares the routes.
+- `LargeUploadManagerConfiguration` sets the `Storage` child holding the transfers
+  (`LargeUploads`), the maximum size (1 GiB), the maximum number of chunks (10,000) and the
+  lifetime of a transfer nobody sends a chunk to (a day). `Start()` and `DeleteExpired()` delete
+  the expired transfers.
+
+297fa1ea2 - Partial responses on files
+
+- Every file response (`Response.File`, `Response.Download`, `Route.File`, `StaticServer`,
+  `AssetServer`) answers a single `Range: bytes=...` on `GET` with a `206` and only that slice,
+  or a `416` past the end; several ranges or a malformed header get the whole file. An `<audio>`
+  element can now seek into a large file.
+- File responses carry `Accept-Ranges: bytes`, `Content-Length`, `Last-Modified` and an `ETag`,
+  and honour `If-Range` with either of them.
+- `Response.FileRange` holds the slice a `206` sends, and `ResponseAssert.Body` and `Bytes` read
+  only that slice.
+
 ## v0.1.1
 
 Documentation only: [guidelines/framework-version.md](./guidelines/framework-version.md) tells the
