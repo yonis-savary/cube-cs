@@ -6,15 +6,16 @@ namespace Cube.Cli.Commands;
 
 public sealed class Queue : Command
 {
-    public override string Description => "Run a queue until it is stopped, or flush it (cube:queue -q SendInvoices [--flush])";
+    public override string Description => "Run a queue until it is stopped, or flush it (cube:queue -q SendInvoices [--concurrency 4] [--flush])";
 
     public override string Manual => """
-        cube:queue -q <queue> [--flush]
+        cube:queue -q <queue> [--concurrency <n>] [--flush]
 
-        Process the items of a queue until SIGTERM or Ctrl+C, the current item being finished first
+        Process the items of a queue until SIGTERM or Ctrl+C, the items in flight being finished first
 
-        -q, --queue  The queue class: its full name, or its name alone when no other queue shares it
-        -f, --flush  Delete every item of the queue instead
+        -q, --queue        The queue class: its full name, or its name alone when no other queue shares it
+        -c, --concurrency  How many items are processed at once, 1 by default
+        -f, --flush        Delete every item of the queue instead
         """;
 
     public override int Execute(Args args)
@@ -30,6 +31,10 @@ public sealed class Queue : Command
             return Abort(candidates.Length == 0
                 ? $"Could not find a queue class named [{target}]"
                 : $"[{target}] matches several queue classes, give one of them: {string.Join(", ", candidates.Select(type => type.FullName))}");
+
+        var concurrencyValue = args.GetValue("c", "concurrency", "1");
+        if (!int.TryParse(concurrencyValue, out var concurrency) || concurrency < 1)
+            return Abort($"The concurrency must be a positive number of items, got [{concurrencyValue}]");
 
         var queue = (JobQueue)Injector.Instance.Instanciate(queueType);
         if (args.Has("f", "flush"))
@@ -50,7 +55,7 @@ public sealed class Queue : Command
             queue.Stop();
         });
 
-        queue.Loop().GetAwaiter().GetResult();
+        queue.Loop(concurrency: concurrency).GetAwaiter().GetResult();
         return 0;
     }
 }

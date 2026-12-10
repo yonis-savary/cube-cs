@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Cube.Core;
 using Cube.Env.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -23,13 +24,22 @@ public abstract class JobQueue
 
     public void Stop() => shouldStop = true;
 
-    public async Task Loop(CancellationToken cancellation = default, Logger? logger = null)
+    public async Task Loop(CancellationToken cancellation = default, Logger? logger = null, int concurrency = 1)
     {
+        if (concurrency < 1)
+            throw new ArgumentOutOfRangeException(nameof(concurrency), concurrency, $"The queue {Name} needs at least one worker");
+
         logger ??= Logger.Instance;
         var configuration = QueueConfiguration.Resolve();
         shouldStop = false;
 
-        logger.LogInformation("Starting queue {Queue}", Name);
+        logger.LogInformation("Starting queue {Queue} with {Concurrency} worker(s)", Name, concurrency);
+        await Task.WhenAll(Enumerable.Range(0, concurrency).Select(_ => Work(cancellation, logger, configuration)));
+        logger.LogInformation("Stopped queue {Queue}", Name);
+    }
+
+    async Task Work(CancellationToken cancellation, Logger logger, QueueConfiguration configuration)
+    {
         try
         {
             while (!shouldStop && !cancellation.IsCancellationRequested)
@@ -41,21 +51,29 @@ public abstract class JobQueue
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
         }
-
-        logger.LogInformation("Stopped queue {Queue}", Name);
     }
 
     async Task<TimeSpan?> TryProcessNext(Logger logger, QueueConfiguration configuration)
     {
         try
         {
-            return await ProcessNext() ? null : configuration.IdleDelay;
+            return await ProcessNextInItsOwnScope(logger) ? null : configuration.IdleDelay;
         }
         catch (Exception exception)
         {
             logger.LogError(exception, "Caught an exception in the loop of {Queue}, resuming in {Delay}", Name, configuration.FailureDelay);
             return configuration.FailureDelay;
         }
+    }
+
+    private protected virtual Task<bool> ProcessNextInItsOwnScope(Logger logger) => Scope.RunAsync(() => BuildForOneItem().ProcessNext());
+
+    // Built inside the scope of the item, so that its constructor receives that scope's components
+    private protected JobQueue BuildForOneItem()
+    {
+        var queue = (JobQueue)Injector.Instance.Instanciate(GetType());
+        queue.driver = Driver;
+        return queue;
     }
 }
 
@@ -82,9 +100,19 @@ public abstract class JobQueue<TItem> : JobQueue
     public async Task<bool> ProcessNext(Logger? logger)
     {
         logger ??= Logger.Instance;
+        return await Driver.NextAsync(Name) is { } queued && await Process(queued, logger);
+    }
+
+    private protected override async Task<bool> ProcessNextInItsOwnScope(Logger logger)
+    {
         if (await Driver.NextAsync(Name) is not { } queued)
             return false;
 
+        return await Scope.RunAsync(() => ((JobQueue<TItem>)BuildForOneItem()).Process(queued, logger));
+    }
+
+    async Task<bool> Process(QueuedItem queued, Logger logger)
+    {
         if (!TryDeserialize(queued, logger, out var item))
             return false;
 

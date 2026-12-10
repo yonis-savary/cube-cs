@@ -58,28 +58,32 @@ public sealed class DatabaseQueueDriver(string table = "__cube_queue", Database?
             .ExecuteCore(async, Database, default);
     }
 
-    // The worker whose DELETE removes the row owns the item: two workers never process the same one
+    // The worker whose DELETE removes the row owns the item; a worker losing that race tries the next one
     async ValueTask<QueuedItem?> NextCore(bool async, string queue)
     {
         await CreateTableIfMissing(async);
-        var candidates = await Query.Select(Table)
-            .Where("queue", queue)
-            .Where("available_at", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), "<=")
-            .Order("available_at", "ASC")
-            .Order("id", "ASC")
-            .WithLimit(1)
-            .FetchCore(async, Database, default);
+        while (true)
+        {
+            var candidates = await Query.Select(Table)
+                .Where("queue", queue)
+                .Where("available_at", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), "<=")
+                .Order("available_at", "ASC")
+                .Order("id", "ASC")
+                .WithLimit(1)
+                .FetchCore(async, Database, default);
 
-        if (candidates.FirstOrDefault() is not { } candidate)
-            return null;
-        if (await Query.Delete(Table).Where("id", candidate.Get("id")).ExecuteCore(async, Database, default) == 0)
-            return null;
+            if (candidates.FirstOrDefault() is not { } candidate)
+                return null;
+            if (await Query.Delete(Table).Where("id", candidate.Get("id")).ExecuteCore(async, Database, default) > 0)
+                return Restore(candidate);
+        }
+    }
 
-        return new QueuedItem(
+    static QueuedItem Restore(Row candidate) =>
+        new(
             (string)candidate.Get("payload")!,
             Convert.ToInt32(candidate.Get("attempt"), System.Globalization.CultureInfo.InvariantCulture),
             DateTimeOffset.FromUnixTimeMilliseconds(Convert.ToInt64(candidate.Get("available_at"), System.Globalization.CultureInfo.InvariantCulture)));
-    }
 
     async ValueTask FlushCore(bool async, string queue)
     {

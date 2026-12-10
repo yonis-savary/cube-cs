@@ -41,7 +41,7 @@ public static class Server
     static IEnumerable<IHostedService> RunnersOf(WebProcessRunnersConfiguration runners)
     {
         foreach (var queueType in runners.Queues)
-            yield return new QueueRunner((JobQueue)Injector.Instance.Instanciate(queueType));
+            yield return new QueueRunner((JobQueue)Injector.Instance.Instanciate(queueType), concurrency: runners.ConcurrencyOf(queueType));
         if (runners.Scheduler)
             yield return new SchedulerRunner();
     }

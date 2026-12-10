@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using Cube.Core;
 using Cube.Queues;
 
 namespace Cube.Tests.Queues;
@@ -41,4 +43,59 @@ public sealed class FailingOnceQueueDriver(IQueueDriver inner) : IQueueDriver
         Interlocked.Increment(ref calls) == 1 ? throw new InvalidOperationException("Redis is down") : inner.Next(queue);
 
     public void Flush(string queue) => inner.Flush(queue);
+}
+
+public sealed record JournalEntry(long InvoiceId, int Attempt, int Queue, int Context);
+
+public sealed class QueueJournal : Component<QueueJournal>
+{
+    readonly Lock entriesLock = new();
+    readonly List<JournalEntry> entries = [];
+    int inFlight;
+
+    public TaskCompletionSource Gate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public int MostInFlight { get; private set; }
+
+    public IReadOnlyList<JournalEntry> Entries
+    {
+        get
+        {
+            lock (entriesLock)
+                return [.. entries];
+        }
+    }
+
+    public void Enter()
+    {
+        lock (entriesLock)
+            MostInFlight = Math.Max(MostInFlight, ++inFlight);
+    }
+
+    public void Leave(JournalEntry entry)
+    {
+        lock (entriesLock)
+        {
+            inFlight--;
+            entries.Add(entry);
+        }
+    }
+}
+
+public sealed class ItemContext : Component<ItemContext>;
+
+public sealed class JournaledInvoices(QueueJournal journal, ItemContext context) : JobQueue<InvoiceToSend>
+{
+    public override async Task Handle(InvoiceToSend item)
+    {
+        journal.Enter();
+        await journal.Gate.Task;
+        if (item.Email == "retry" && Attempt == 1)
+        {
+            journal.Leave(new JournalEntry(item.InvoiceId, Attempt, RuntimeHelpers.GetHashCode(this), RuntimeHelpers.GetHashCode(context)));
+            throw new RetryLater(TimeSpan.Zero);
+        }
+
+        journal.Leave(new JournalEntry(item.InvoiceId, Attempt, RuntimeHelpers.GetHashCode(this), RuntimeHelpers.GetHashCode(context)));
+    }
 }

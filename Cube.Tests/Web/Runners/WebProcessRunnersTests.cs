@@ -1,5 +1,8 @@
+using Cube.Core;
 using Cube.Env.Caches;
 using Cube.Env.Caches.Drivers;
+using Cube.Env.Configuration;
+using Cube.Queues;
 using Cube.Queues.Drivers;
 using Cube.Routines;
 using Cube.Tests.Queues;
@@ -43,16 +46,44 @@ public sealed class WebProcessRunnersTests
     [Fact]
     public async Task AQueueRunnerProcessesItemsUntilTheServerStops()
     {
-        var queue = new SendInvoices(new MemoryQueueDriver());
-        var runner = new QueueRunner(queue);
-        await runner.StartAsync(Cancellation);
+        using var scope = Scope.Begin();
+        var journal = Scope.Current.Provide(new QueueJournal());
+        journal.Gate.SetResult();
+        var driver = new MemoryQueueDriver();
+        var configuration = new Configuration(new QueueConfiguration(driver, idleDelay: TimeSpan.FromMilliseconds(5)));
 
-        queue.Push(new InvoiceToSend(1, "ada@shop.test"));
-        for (var wait = 0; wait < 100 && queue.Handled.Count == 0; wait++)
-            await Task.Delay(20, Cancellation);
-        await runner.StopAsync(Cancellation);
+        await Configuration.WithInstanceAsync(configuration, async () =>
+        {
+            var queue = new JournaledInvoices(journal, new ItemContext());
+            var runner = new QueueRunner(queue, concurrency: 2);
+            await runner.StartAsync(Cancellation);
 
-        Assert.Single(queue.Handled);
+            queue.Push(new InvoiceToSend(1, "ada@shop.test"));
+            for (var wait = 0; wait < 100 && journal.Entries.Count == 0; wait++)
+                await Task.Delay(20, Cancellation);
+            await runner.StopAsync(Cancellation);
+            return true;
+        });
+
+        Assert.Single(journal.Entries);
+    }
+
+    [Fact]
+    public void AQueueRunsWithItsConfiguredConcurrency()
+    {
+        var runners = new WebProcessRunnersConfiguration([typeof(ArchiveOrders), typeof(SendInvoices)], concurrency: new Dictionary<Type, int> { [typeof(ArchiveOrders)] = 3 });
+
+        Assert.Equal((3, 1), (runners.ConcurrencyOf(typeof(ArchiveOrders)), runners.ConcurrencyOf(typeof(SendInvoices))));
+        Assert.Throws<ArgumentException>(() => new WebProcessRunnersConfiguration([typeof(SendInvoices)], concurrency: new Dictionary<Type, int> { [typeof(ArchiveOrders)] = 3 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new WebProcessRunnersConfiguration([typeof(ArchiveOrders)], concurrency: new Dictionary<Type, int> { [typeof(ArchiveOrders)] = 0 }));
+    }
+
+    [Fact]
+    public async Task TheServerGivesEachQueueRunnerItsConcurrency()
+    {
+        await using var application = Server.Build(["--urls", "http://127.0.0.1:0"], new WebProcessRunnersConfiguration([typeof(ArchiveOrders)], concurrency: new Dictionary<Type, int> { [typeof(ArchiveOrders)] = 4 }));
+
+        Assert.Equal(4, Assert.Single(application.Services.GetServices<IHostedService>().OfType<QueueRunner>()).Concurrency);
     }
 
     [Fact]

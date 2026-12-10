@@ -32,9 +32,41 @@ public Response Store(StoreInvoiceRequest request, SendInvoices queue)
 ```
 
 `./App cube:queue -q SendInvoices` processes items until `SIGTERM`
-or Ctrl+C, finishing the current one first; the web process can run it too, see
-[In the web process](./28-queues.md#in-the-web-process). `--flush` deletes every item. `ProcessNext()`,
-`Loop()`, `Stop()` and `Flush()` do the same from code.
+or Ctrl+C, finishing the items in flight first; the web process can run it too, see
+[In the web process](./28-queues.md#in-the-web-process). `--concurrency 4` processes four items at
+once, see [Concurrency](#concurrency). `--flush` deletes every item. `ProcessNext()`,
+`Loop(cancellation, logger, concurrency)`, `Stop()` and `Flush()` do the same from code.
+
+## Concurrency
+
+`Loop()` builds a new instance of the queue for each item, through the injector, inside a scope of
+its own, as a route builds its controller for each request. With `--concurrency N`, `N` items are
+in flight at once:
+
+| What | Per item or shared |
+|---|---|
+| the queue instance, its fields and `Attempt` | per item: a field never carries a value from one item to the next |
+| the constructor arguments of the queue, and any `Component<T>` without `[Shared]` | per item, built in the item's scope |
+| the connection and the transaction of `Database` | per item: `Database` is `[Shared]`, but each item takes its own connection from the pool, and a transaction stays in the item that opened it |
+| `[Shared]` components (`Database`, `Cache`, `Logger`, `Configuration`...) and static fields | shared by every item in flight: keep them thread-safe |
+| the driver | shared, built once by the loop |
+
+State that must outlive an item, such as a rate limit towards an external API, goes in a
+`[Shared]` component:
+
+```csharp
+[Shared]
+public sealed class MusicBrainzThrottle : Component<MusicBrainzThrottle>
+{
+    readonly SemaphoreSlim oneAtATime = new(1);   // shared by every item in flight
+    ...
+}
+
+public sealed class FetchReleases(MusicBrainzThrottle throttle) : JobQueue<long> { ... }
+```
+
+Workers never share an item, whatever the driver. `ProcessNext()` called from code processes one
+item on the instance it is called on, in the current scope.
 
 ## When an item cannot be processed
 
@@ -75,12 +107,15 @@ A deployment with one container can run its workers and its scheduler next to Ke
 through `cube:queue` and a crontab. Nothing runs there unless `WebProcessRunnersConfiguration` says so:
 
 ```csharp
-new WebProcessRunnersConfiguration(queues: [typeof(SendInvoices), typeof(ArchiveOrders)], scheduler: true);
+new WebProcessRunnersConfiguration(
+    queues: [typeof(SendInvoices), typeof(ArchiveOrders)],
+    scheduler: true,
+    concurrency: new Dictionary<Type, int> { [typeof(SendInvoices)] = 4 });   // 1 for the others
 ```
 
 | Runner | Does |
 |---|---|
-| `QueueRunner`, one per queue | runs `Loop()` until the server stops, the current item being finished first; a failure of the driver is logged and the loop goes on 5 seconds later |
+| `QueueRunner`, one per queue | runs `Loop()` until the server stops, the items in flight being finished first; a failure of the driver is logged and the loop goes on 5 seconds later |
 | `SchedulerRunner` | wakes at the start of each minute and does what `routine:launch` does, each task in its own process |
 
 Every web instance runs the configured runners. Workers share a queue as `cube:queue` processes do,

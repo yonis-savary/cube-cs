@@ -1,4 +1,6 @@
+using Cube.Core;
 using Cube.Env.Configuration;
+using Cube.Env.Logging;
 using Cube.Queues;
 using Cube.Queues.Drivers;
 using Cube.Tests.Cli;
@@ -81,22 +83,6 @@ public sealed class QueueTests
     }
 
     [Fact]
-    public async Task TheLoopRunsUntilStopped()
-    {
-        var queue = new SendInvoices(driver);
-        var loop = queue.Loop(TestContext.Current.CancellationToken);
-        queue.Push(Ada);
-        queue.Push(Ada with { InvoiceId = 2 });
-
-        for (var wait = 0; wait < 100 && queue.Handled.Count < 2; wait++)
-            await Task.Delay(20, TestContext.Current.CancellationToken);
-        queue.Stop();
-        await loop;
-
-        Assert.Equal([1L, 2L], queue.Handled.Select(handled => handled.Item.InvoiceId));
-    }
-
-    [Fact]
     public async Task AnItemThatNoLongerDeserializesIsDroppedWithoutLoggingItsPayload()
     {
         var (logger, provider) = ListLoggerProvider.CreateLogger();
@@ -113,21 +99,100 @@ public sealed class QueueTests
         Assert.DoesNotContain("secret-invoice", dropped.Message);
     }
 
+    const string QueueName = "Cube.Tests.Queues.JournaledInvoices";
+
+    static async Task WaitFor(Func<bool> condition)
+    {
+        for (var wait = 0; wait < 250 && !condition(); wait++)
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+    }
+
+    async Task<QueueJournal> RunLoop(Func<JournaledInvoices, QueueJournal, Task> scenario, IQueueDriver? loopDriver = null, int concurrency = 1, Logger? logger = null)
+    {
+        using var scope = Scope.Begin();
+        var journal = Scope.Current.Provide(new QueueJournal());
+        var configuration = new Configuration(new QueueConfiguration(loopDriver ?? driver, idleDelay: TimeSpan.FromMilliseconds(5), failureDelay: TimeSpan.FromMilliseconds(10)));
+
+        await Configuration.WithInstanceAsync(configuration, async () =>
+        {
+            var queue = new JournaledInvoices(journal, new ItemContext());
+            var loop = queue.Loop(TestContext.Current.CancellationToken, logger, concurrency);
+            await scenario(queue, journal);
+            queue.Stop();
+            await loop;
+            return true;
+        });
+
+        return journal;
+    }
+
+    [Fact]
+    public async Task TheLoopRunsUntilStopped()
+    {
+        var recorded = await RunLoop(async (queue, journal) =>
+        {
+            journal.Gate.SetResult();
+            queue.Push(Ada);
+            queue.Push(Ada with { InvoiceId = 2 });
+            await WaitFor(() => journal.Entries.Count == 2);
+        });
+
+        Assert.Equal([1L, 2L], recorded.Entries.Select(entry => entry.InvoiceId));
+    }
+
+    [Fact]
+    public async Task EachItemGetsItsOwnQueueAndScope()
+    {
+        var recorded = await RunLoop(async (queue, journal) =>
+        {
+            journal.Gate.SetResult();
+            queue.Push(Ada);
+            queue.Push(Ada with { InvoiceId = 2, Email = "retry" });
+            await WaitFor(() => journal.Entries.Count == 3);
+        });
+
+        Assert.Equal([(1L, 1), (2L, 1), (2L, 2)], recorded.Entries.Select(entry => (entry.InvoiceId, entry.Attempt)));
+        Assert.Equal(3, recorded.Entries.Select(entry => entry.Queue).Distinct().Count());
+        Assert.Equal(3, recorded.Entries.Select(entry => entry.Context).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task ConcurrentWorkersProcessSeveralItemsAtOnceAndFinishThemOnStop()
+    {
+        var recorded = await RunLoop(async (queue, journal) =>
+        {
+            for (var invoice = 1; invoice <= 5; invoice++)
+                queue.Push(Ada with { InvoiceId = invoice });
+
+            await WaitFor(() => journal.MostInFlight == 3);
+            queue.Stop();
+            journal.Gate.SetResult();
+        }, concurrency: 3);
+
+        Assert.Equal(3, recorded.MostInFlight);
+        Assert.Equal([1L, 2L, 3L], recorded.Entries.Select(entry => entry.InvoiceId).Order());
+        Assert.NotNull(driver.Next(QueueName));
+        Assert.NotNull(driver.Next(QueueName));
+        Assert.Null(driver.Next(QueueName));
+    }
+
+    [Fact]
+    public async Task ALoopNeedsAtLeastOneWorker() =>
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => new ArchiveOrders().Loop(TestContext.Current.CancellationToken, concurrency: 0));
+
     [Fact]
     public async Task TheLoopSurvivesAFailureOfTheDriver()
     {
         var (logger, provider) = ListLoggerProvider.CreateLogger();
-        var queue = new SendInvoices(new FailingOnceQueueDriver(driver));
-        queue.Push(Ada);
-        var configuration = new Configuration(new QueueConfiguration(failureDelay: TimeSpan.FromMilliseconds(10)));
 
-        var loop = Configuration.WithInstance(configuration, () => queue.Loop(TestContext.Current.CancellationToken, logger));
-        for (var wait = 0; wait < 100 && queue.Handled.Count < 1; wait++)
-            await Task.Delay(20, TestContext.Current.CancellationToken);
-        queue.Stop();
-        await loop;
+        var recorded = await RunLoop(async (queue, journal) =>
+        {
+            journal.Gate.SetResult();
+            queue.Push(Ada);
+            await WaitFor(() => journal.Entries.Count == 1);
+        }, new FailingOnceQueueDriver(driver), logger: logger);
 
-        Assert.Equal([(Ada, 1)], queue.Handled);
+        Assert.Equal([1L], recorded.Entries.Select(entry => entry.InvoiceId));
         Assert.Contains(provider.Lines, line => line.Level == LogLevel.Error && line.Exception is InvalidOperationException);
     }
 
@@ -144,6 +209,17 @@ public sealed class QueueTests
 
         Assert.Equal((0, "Flushed Cube.Tests.Queues.ArchiveOrders\n"), (status, output));
         Assert.Null(MemoryQueueDriver.Instance.Next("Cube.Tests.Queues.ArchiveOrders"));
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("many")]
+    public void TheCommandNeedsAPositiveConcurrency(string concurrency)
+    {
+        var (status, _, errors) = CommandLineTests.Run("cube:queue", "-q", "ArchiveOrders", "--concurrency", concurrency);
+
+        Assert.Equal(1, status);
+        Assert.Contains($"The concurrency must be a positive number of items, got [{concurrency}]", errors);
     }
 
     [Theory]
