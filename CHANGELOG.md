@@ -6,6 +6,12 @@ application's code, data or configuration, and say which. How this file is kept:
 
 ## Unreleased
 
+## v0.1.1
+
+Documentation only: [guidelines/framework-version.md](./guidelines/framework-version.md) tells the
+agents of your application how to read and change its version of cube-cs. Include it from your
+`CLAUDE.md`, as [Installation](./docs/01-installation.md) shows.
+
 ## v0.1.0
 
 The first pre-release. Its entries are the changes made while preparing it.
