@@ -165,22 +165,51 @@ public sealed partial class OpenApiGenerator(OpenApiConfiguration configuration)
             });
         }
 
-        var hasQuery = route.Methods.Any(method => !BodyMethods.Contains(method));
-        if (!hasQuery || request is null || request.GetValidatedSource() != RequestSource.Merged || request.GetRules() is not { } rules)
-            return parameters;
-        if (rules is not ObjectParam objectRules)
+        var queryNames = new HashSet<string>();
+        foreach (var (key, rule) in QueryRulesOf(route, request, log))
         {
-            log($" - Warning: the request rules of {route.Path} are a single {rules.GetType().Name}, only an object gives query parameters");
-            return parameters;
-        }
+            if (!queryNames.Add(key))
+                continue;
 
-        foreach (var (key, rule) in objectRules.Rules)
-        {
             log($" - Adding query [{key}] param");
             parameters.Add(new JsonObject { ["name"] = key, ["in"] = "query", ["required"] = !rule.IsOptional, ["schema"] = schemas.FromRule(rule) });
         }
 
+        foreach (var declared in route.Callback.Method.GetCustomAttributes<QueryParameterAttribute>())
+        {
+            if (!queryNames.Add(declared.Name))
+                throw new InvalidOperationException($"The query parameter [{declared.Name}] of {route.Path} is declared twice, by [QueryParameter] and by the rules of its request or another [QueryParameter]");
+
+            log($" - Adding query [{declared.Name}] param");
+            var parameter = new JsonObject { ["name"] = declared.Name, ["in"] = "query", ["required"] = declared.Required, ["schema"] = schemas.FromType(declared.Type) };
+            if (declared.Description is not null)
+                parameter["description"] = declared.Description;
+
+            parameters.Add(parameter);
+        }
+
         return parameters;
+    }
+
+    static IEnumerable<(string Key, Rule Rule)> QueryRulesOf(Route route, Request? request, Action<string> log)
+    {
+        if (request is null)
+            yield break;
+
+        foreach (var (key, rule) in request.GetQueryRules()?.Rules ?? new Dictionary<string, Rule>())
+            yield return (key, rule);
+
+        var hasQuery = route.Methods.Any(method => !BodyMethods.Contains(method));
+        if (!hasQuery || request.GetValidatedSource() != RequestSource.Merged || request.GetRules() is not { } rules)
+            yield break;
+        if (rules is not ObjectParam objectRules)
+        {
+            log($" - Warning: the request rules of {route.Path} are a single {rules.GetType().Name}, only an object gives query parameters");
+            yield break;
+        }
+
+        foreach (var (key, rule) in objectRules.Rules)
+            yield return (key, rule);
     }
 
     static JsonObject SlugSchemaOf(ParameterInfo? parameter, SchemaBuilder schemas)

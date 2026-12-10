@@ -41,6 +41,19 @@ public sealed class SubscribeRequest : Request
     });
 }
 
+public sealed class ImportProductsRequest : Request
+{
+    public override RequestSource GetValidatedSource() => RequestSource.Body;
+
+    public override Rule GetRules() => Param.Array(Param.Integer());
+
+    public override ObjectParam GetQueryRules() => Param.Object(new()
+    {
+        ["agency_id"] = Param.Integer(),
+        ["dry_run"] = Param.Boolean().Default(false),
+    });
+}
+
 public class RequestTests
 {
     static readonly Dictionary<string, string> JsonHeaders = new() { ["Content-Type"] = "application/json" };
@@ -200,6 +213,31 @@ public class RequestTests
 
         Assert.Equal(StatusCode.UnprocessableContent, exception.Response.Status);
         Assert.Equal("""{"name":["name is required"]}""", exception.Response.Body);
+    }
+
+    [Fact]
+    public void QueryRulesValidateTheQueryBesideTheBody()
+    {
+        var request = Request.FromRequest<ImportProductsRequest>(Json("[1, 2]", "/products/import?agency_id=12"));
+
+        request.AssertValid();
+
+        Assert.Equal((12L, false), (request.ValidatedQuery<long>("agency_id"), request.ValidatedQuery<bool>("dry_run")));
+        Assert.Equal(new List<object?> { 1L, 2L }, request.Validated());
+        Assert.Contains("[page]", Assert.Throws<ArgumentException>(() => request.ValidatedQuery("page")).Message);
+    }
+
+    [Fact]
+    public void AnInvalidQueryAbortsWithItsErrorsBesideTheBodyOnes()
+    {
+        var request = Request.FromRequest<ImportProductsRequest>(Json("""["a"]""", "/products/import?dry_run=maybe"));
+
+        var exception = Assert.Throws<ResponseException>(request.AssertValid);
+
+        Assert.False(request.IsValid());
+        Assert.Equal(StatusCode.UnprocessableContent, exception.Response.Status);
+        var errors = System.Text.Json.JsonDocument.Parse(exception.Response.Body).RootElement;
+        Assert.Equal(["0", "agency_id", "dry_run"], errors.EnumerateObject().Select(error => error.Name));
     }
 
     [Fact]

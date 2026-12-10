@@ -44,6 +44,37 @@ received: it may be large, or a secret.
 `GetValidatedSource()` chooses what the rules see: `Merged` (default), `Body` (the body alone, a
 JSON list included) or `RawBody` (the raw string).
 
+### Query rules
+
+`GetQueryRules()` validates the query string on its own, beside the body: use it when the rules
+read the body only, or for a route documented with a body, where `GetRules()` describes that body.
+Its errors join those of the body in the same `422`:
+
+```csharp
+public sealed class ImportProductsRequest : Request
+{
+    public override RequestSource GetValidatedSource() => RequestSource.Body;
+
+    public override Rule GetRules() => Param.Array(Param.Integer());
+
+    public override ObjectParam GetQueryRules() => Param.Object(new()
+    {
+        ["agency_id"] = Param.Integer(),
+        ["dry_run"] = Param.Boolean().Default(false),
+    });
+}
+
+static Response Import(ImportProductsRequest request)
+{
+    var agencyId = request.ValidatedQuery<long>("agency_id");   // POST /products/import?agency_id=12
+    var ids = request.Validated();                              // the body, [1, 2]
+    ...
+}
+```
+
+`ValidateQuery()`, `ValidateQueryAsync()` and `ValidatedQuery(key)` read that validation;
+`IsValid()` and `AssertValid()` check both.
+
 | Rule | Accepts |
 |---|---|
 | `Param.String(trim, nullable)` | any scalar, as a trimmed string |

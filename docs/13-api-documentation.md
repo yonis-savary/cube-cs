@@ -11,6 +11,7 @@ what the router already knows:
 | a typed slug `{int:id}` | its schema, a custom pattern for a regex |
 | an untyped slug | the schema of the callback parameter receiving it, the primary key for a model |
 | the rules of the `Request` subclass | the JSON body of a `POST`, `PUT` or `PATCH` route, the query parameters otherwise, and a `422` |
+| its `GetQueryRules()` | query parameters, on any route |
 | a model slug | a `404` |
 | the return type | `void` or `Task`: `204`; a model: its schema, plus `204` when nullable; another type: its schema by reflection; `Response` or `object`: nothing |
 | response attributes | of the middlewares, then the class, then the method, a later one replacing the same status; on one method or class, only resource responses with a `Key` share a status |
@@ -49,6 +50,7 @@ public Response Import(Request request) => ...;
 | `RawResponse` | a JSON example (`Json` or `File`), or a binary body for another `MimeType` |
 | `NoContentResponse(description)` | a `204` |
 | `RawBody(mimeType)` | a binary request body |
+| `QueryParameter(name, type)` | a query parameter, `Required` and `Description`, for a route without query rules to read; documented only, not validated |
 | `NullableKeys(...)`, `OptionalKeys(...)`, `MapKeys(...)` | on a resource: keys its example does not show as nullable, optional or a map, `*` for array items and map values (`lines.*.note`) |
 
 ### Nullable, optional and map keys

@@ -20,6 +20,7 @@ public class Request
 
     IReadOnlyDictionary<string, string> headers = NoStrings;
     ValidationReturn? validation;
+    ValidationReturn? queryValidation;
     PendingBody? pendingBody;
     byte[] rawBody = [];
     string? body;
@@ -260,21 +261,56 @@ public class Request
 
     public virtual RequestSource GetValidatedSource() => RequestSource.Merged;
 
+    public virtual ObjectParam? GetQueryRules() => null;
+
     public ValidationReturn Validate() => validation ??= GetRule().Validate(GetValidatedInput(), "request");
 
     public async Task<ValidationReturn> ValidateAsync() => validation ??= await GetRule().ValidateAsync(GetValidatedInput(), "request");
 
-    public bool IsValid() => Validate().IsValid;
+    public ValidationReturn ValidateQuery() => queryValidation ??= GetQueryRule().Validate(Query, "query");
 
-    public void AssertValid() => AssertValid(Validate());
+    public async Task<ValidationReturn> ValidateQueryAsync() => queryValidation ??= await GetQueryRule().ValidateAsync(Query, "query");
 
-    public async Task AssertValidAsync() => AssertValid(await ValidateAsync());
+    public bool IsValid() => Validate().IsValid && ValidateQuery().IsValid;
 
-    void AssertValid(ValidationReturn validation)
+    public void AssertValid() => AssertValid(Validate(), ValidateQuery());
+
+    public async Task AssertValidAsync() => AssertValid(await ValidateAsync(), await ValidateQueryAsync());
+
+    void AssertValid(ValidationReturn validation, ValidationReturn queryValidation)
     {
-        if (!validation.IsValid)
-            throw new ResponseException($"Invalid request for {GetType().Name}", Response.UnprocessableContent(validation.ToErrors()));
+        if (validation.IsValid && queryValidation.IsValid)
+            return;
+
+        var errors = new ValidationReturn();
+        foreach (var source in new[] { validation, queryValidation })
+        {
+            foreach (var message in source.Messages)
+                errors.AddError(message);
+            foreach (var (key, child) in source.Children)
+                errors.AddChildErrors(key, child);
+        }
+
+        throw new ResponseException($"Invalid request for {GetType().Name}", Response.UnprocessableContent(errors.ToErrors()));
     }
+
+    public object? ValidatedQuery(string key)
+    {
+        var values = (IReadOnlyDictionary<string, object?>)ValidateQuery().Result!;
+        if (values.TryGetValue(key, out var value))
+            return value;
+        if (GetQueryRules()?.Rules.ContainsKey(key) == true)
+            return null;
+
+        throw new ArgumentException($"[{key}] key does not exist in the validated query, nor in the query rules of [{GetType().Name}]");
+    }
+
+    public T? ValidatedQuery<T>(string key) => ValidatedQuery(key) switch
+    {
+        null => default,
+        T value => value,
+        var other => throw new InvalidCastException($"Validated query value [{key}] is a [{other.GetType().Name}], not a [{typeof(T).Name}]"),
+    };
 
     public object? Validated() => Validate().Result;
 
@@ -306,6 +342,8 @@ public class Request
     }
 
     Rule GetRule() => GetRules() ?? new AnyParam();
+
+    Rule GetQueryRule() => (Rule?)GetQueryRules() ?? new AnyParam();
 
     object? GetValidatedInput() => GetValidatedSource() switch
     {

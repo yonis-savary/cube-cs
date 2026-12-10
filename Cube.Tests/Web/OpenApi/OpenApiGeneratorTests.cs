@@ -33,6 +33,17 @@ public sealed class ProductSearchRequest : Request
     });
 }
 
+public sealed class ImportProductsRequest : Request
+{
+    public override Rule GetRules() => Param.Object(new() { ["names"] = Param.Array(Param.String()) });
+
+    public override ObjectParam GetQueryRules() => Param.Object(new()
+    {
+        ["agency_id"] = Param.Integer(),
+        ["dry_run"] = Param.Boolean().Optional(),
+    });
+}
+
 [OptionalKeys("label")]
 [NullableKeys("agency", "created_at")]
 public sealed class CatalogProductResource : ModelResource<Product>
@@ -136,6 +147,20 @@ public class CatalogEndpoints
     [ResourceResponse(typeof(CatalogProductResource), Key = "product", Json = """{"token": "tok_abcdef"}""", Status = StatusCode.Created)]
     [ResourceResponse(typeof(TranslatedProductResource), Key = "related", IsArray = true, Status = StatusCode.Created)]
     public Response Duplicate(Request request) => new();
+
+    public void ImportNames(ImportProductsRequest request)
+    {
+    }
+
+    [QueryParameter("format", typeof(string), Description = "csv or json")]
+    [QueryParameter("limit", typeof(int), Required = true)]
+    public Response Export(Request request) => new();
+
+    [RawBody("text/csv")]
+    [QueryParameter("agency_id", typeof(long), Required = true)]
+    public void ImportCsv(Request request)
+    {
+    }
 
     [RawBody("text/csv")]
     public void Import(Request request)
@@ -437,6 +462,31 @@ public sealed class OpenApiGeneratorTests
 
         Assert.Contains("has no Key", Assert.Throws<InvalidOperationException>(() => ResourceResponseAttribute.DescribeTogether([keyed, unkeyed], new SchemaBuilder())).Message);
         Assert.Contains("describe the key [product]", Assert.Throws<InvalidOperationException>(() => ResourceResponseAttribute.DescribeTogether([keyed, sameKey], new SchemaBuilder())).Message);
+    }
+
+    [Fact]
+    public void QueryRulesAreQueryParametersOfABodyRoute()
+    {
+        var operation = Generate([Route.Post("/products/import", endpoints.ImportNames)])["paths"]!["/products/import"]!["post"]!;
+
+        var parameters = operation["parameters"]!.AsArray();
+        Assert.Equal(new[] { "agency_id", "dry_run" }, parameters.Select(parameter => parameter!["name"]!.GetValue<string>()));
+        Assert.Equal(new[] { "query", "query" }, parameters.Select(parameter => parameter!["in"]!.GetValue<string>()));
+        Assert.Equal(new[] { true, false }, parameters.Select(parameter => parameter!["required"]!.GetValue<bool>()));
+        Assert.NotNull(operation["requestBody"]!["content"]!["application/json"]!["schema"]!["properties"]!["names"]);
+    }
+
+    [Fact]
+    public void ARouteDeclaresItsQueryParametersWithoutARequestClass()
+    {
+        var document = Generate([Route.Get("/products/export", endpoints.Export), Route.Post("/products/import.csv", endpoints.ImportCsv)]);
+
+        var export = document["paths"]!["/products/export"]!["get"]!["parameters"]!.AsArray();
+        Assert.Equal("""{"name":"format","in":"query","required":false,"schema":{"type":"string"},"description":"csv or json"}""", export[0]!.ToJsonString());
+        Assert.Equal("""{"name":"limit","in":"query","required":true,"schema":{"type":"integer"}}""", export[1]!.ToJsonString());
+        var import = document["paths"]!["/products/import.csv"]!["post"]!;
+        Assert.Equal("agency_id", import["parameters"]![0]!["name"]!.GetValue<string>());
+        Assert.NotNull(import["requestBody"]!["content"]!["text/csv"]);
     }
 
     [Fact]
