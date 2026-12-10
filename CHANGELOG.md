@@ -6,12 +6,16 @@ application's code, data or configuration, and say which. How this file is kept:
 
 ## Unreleased
 
-616ddfdf6 - Large uploads sent in chunks
+## v0.2.0
+
+eba383835 - Large uploads sent in chunks
 
 - `LargeUploadManager` receives a file larger than `MaxBodySize` in numbered chunks: `Start()` opens
   a transfer with an unguessable token, `Find(token)` reopens it, `AddChunkAsync(index, content)`
   stores a chunk and `FinishAsync(chunkCount, filename)` assembles them into an `Upload` you
   `Move()` like a form upload. Your controller declares the routes.
+- The assembled `Upload` is typed from its first bytes when they are a known signature, otherwise
+  from the extension of `filename`.
 - `LargeUploadManagerConfiguration` sets the `Storage` child holding the transfers
   (`LargeUploads`), the maximum size (1 GiB), the maximum number of chunks (10,000) and the
   lifetime of a transfer nobody sends a chunk to (a day). `Start()` and `DeleteExpired()` delete
