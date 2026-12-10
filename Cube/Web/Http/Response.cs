@@ -23,7 +23,7 @@ public sealed partial class Response
         WithHeaders(headers ?? new Dictionary<string, string>());
     }
 
-    public int Status { get; }
+    public int Status { get; private set; }
 
     public string Body { get; }
 
@@ -31,7 +31,9 @@ public sealed partial class Response
 
     public IReadOnlyList<ResponseCookie> Cookies => cookies;
 
-    public string? FilePath { get; private init; }
+    public string? FilePath { get; private set; }
+
+    public ByteRange? FileRange { get; private set; }
 
     // Content built in memory, sent as is: an archive, an image, anything that is not text
     public byte[]? Content { get; private init; }
@@ -54,7 +56,7 @@ public sealed partial class Response
 
     public static Response File(string path, int status = StatusCode.Ok, string? attachmentFile = null)
     {
-        var response = new Response(status) { FilePath = Path.GetFullPath(path) };
+        var response = new Response(status) { FilePath = Path.GetFullPath(path) }.WithFileValidators();
         if (attachmentFile is null)
             return response.WithHeaders(new Dictionary<string, string> { ["Content-Type"] = MimeTypes.FromFileName(path) });
 
@@ -152,6 +154,51 @@ public sealed partial class Response
     [GeneratedRegex(@"[^\x20-\x7E]|[""\\]")]
     private static partial Regex NonAsciiOrQuote();
 
+    Response WithFileValidators()
+    {
+        headers["Accept-Ranges"] = "bytes";
+        var file = new FileInfo(FilePath!);
+        if (!file.Exists)
+            return this;
+
+        var modified = file.LastWriteTimeUtc;
+        headers["Last-Modified"] = modified.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        headers["ETag"] = $"\"{modified.Ticks:x}-{file.Length:x}\"";
+        return this;
+    }
+
+    // RFC 9110 §14.2: only GET defines range handling, on a complete answer
+    internal Response WithRequestedRange(Request request)
+    {
+        if (FilePath is null || Status != StatusCode.Ok || request.Method != "GET" || request.GetHeader("Range") is not { } header)
+            return this;
+        if (!IfRangeMatches(request.GetHeader("If-Range")))
+            return this;
+
+        var size = new FileInfo(FilePath).Length;
+        if (ByteRange.Parse(header, size) is not { } range)
+            return this;
+
+        if (!range.IsSatisfiable)
+        {
+            Status = StatusCode.RangeNotSatisfiable;
+            FilePath = null;
+            headers.Remove("Content-Type");
+            headers.Remove("Content-Disposition");
+            headers["Content-Range"] = $"bytes */{size}";
+            return this;
+        }
+
+        Status = StatusCode.PartialContent;
+        FileRange = range;
+        headers["Content-Range"] = $"bytes {range.Offset}-{range.Last}/{size}";
+        return this;
+    }
+
+    // RFC 9110 §13.1.5: a strong entity tag, or a date equal to Last-Modified, else the whole file is sent
+    bool IfRangeMatches(string? validator) =>
+        validator is null || validator == GetHeader(validator.StartsWith('"') ? "ETag" : "Last-Modified");
+
     static Response Redirect(int status, string location) =>
         new Response(status).WithHeaders(new Dictionary<string, string> { ["Location"] = location });
 
@@ -228,11 +275,21 @@ public sealed partial class Response
             return;
 
         if (FilePath is not null)
-            await http.SendFileAsync(FilePath, cancellation);
+            await SendFile(http, FilePath, cancellation);
         else if (Content is not null)
             await http.Body.WriteAsync(Content, cancellation);
         else if (Body != "")
             await http.Body.WriteAsync(Encoding.UTF8.GetBytes(Body), cancellation);
+    }
+
+    async Task SendFile(HttpResponse http, string path, CancellationToken cancellation)
+    {
+        var range = FileRange ?? new ByteRange(0, new FileInfo(path).Length);
+        http.ContentLength = range.Length;
+        if (HttpMethods.IsHead(http.HttpContext.Request.Method))
+            return;
+
+        await http.SendFileAsync(path, range.Offset, range.Length, cancellation);
     }
 
     static bool CanHaveBody(int status) =>

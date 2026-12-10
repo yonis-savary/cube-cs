@@ -12,12 +12,12 @@ public sealed class ResponseAssert(Response response)
 
     public int Status => Response.Status;
 
-    /// <summary>The body sent, read from the file for a file response.</summary>
+    /// <summary>The body sent, read from the file for a file response, only the requested slice for a <c>206</c>.</summary>
     public string Body => Encoding.UTF8.GetString(Bytes);
 
     /// <summary>The bytes sent, for a body that is not text.</summary>
     public byte[] Bytes => Response.FilePath is { } path
-        ? File.ReadAllBytes(path)
+        ? ReadFile(path, Response.FileRange)
         : Response.Content ?? Encoding.UTF8.GetBytes(Response.Body);
 
     public JsonElement Json() => JsonDocument.Parse(Body).RootElement.Clone();
@@ -118,5 +118,17 @@ public sealed class ResponseAssert(Response response)
     {
         Assert.Contains(expected, Body);
         return this;
+    }
+
+    static byte[] ReadFile(string path, ByteRange? range)
+    {
+        if (range is null)
+            return File.ReadAllBytes(path);
+
+        using var file = File.OpenRead(path);
+        file.Seek(range.Offset, SeekOrigin.Begin);
+        var slice = new byte[range.Length];
+        file.ReadExactly(slice);
+        return slice;
     }
 }

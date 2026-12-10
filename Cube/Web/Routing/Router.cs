@@ -111,6 +111,7 @@ public sealed class Router : Component<Router>
     {
         var response = await ResolveResponse(request);
         return response
+            .WithRequestedRange(request)
             .WithDefaultCorsHeaders(request)
             .WithDefaultHeaders(defaultHeaders);
     }

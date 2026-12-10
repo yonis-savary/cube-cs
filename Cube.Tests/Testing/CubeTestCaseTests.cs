@@ -38,6 +38,7 @@ public sealed class CubeTestCaseTests : CubeTestCase
                 Session.Instance.Set("visits", visits);
                 return visits;
             }),
+            Route.Get("/sample", () => Response.File(Storage.Instance.GetPath("sample.mp3"))),
             Route.Post("/uploads", (Request request) => new { name = request.GetUpload("file")?.Filename, size = request.GetUpload("file")?.Size }),
             Route.Get("/broken", object () => throw new InvalidOperationException("broken on purpose")));
 
@@ -101,6 +102,18 @@ public sealed class CubeTestCaseTests : CubeTestCase
         var response = await Post("/uploads", uploads: [upload]);
 
         response.AssertOk().AssertJson(new { name = "notes.txt", size = 12 });
+    }
+
+    [Fact]
+    public async Task ARangeAnswersTheSliceOfTheFile()
+    {
+        Storage.Write("sample.mp3", "0123456789");
+
+        var response = await Get("/sample", headers: new Dictionary<string, string> { ["Range"] = "bytes=2-5" });
+
+        response.AssertStatus(StatusCode.PartialContent).AssertHeader("Content-Range", "bytes 2-5/10");
+        Assert.Equal("2345", response.Body);
+        (await Get("/sample")).AssertOk().AssertHeader("Accept-Ranges", "bytes");
     }
 
     [Fact]

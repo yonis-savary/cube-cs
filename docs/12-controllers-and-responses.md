@@ -75,4 +75,24 @@ starting with a dot except `.well-known`. Any other method passes the request on
 `RegisterFallbackRoute(router)` serves `index.html` for every other path, for a single-page
 application. Relative paths are read from the working directory.
 
+### Partial content
+
+Every file response answers HTTP ranges, so an `<audio>` or `<video>` element can seek into a large
+file and a download can resume: a route returning `Response.File(path)` needs nothing more. A file
+response carries `Accept-Ranges: bytes`, a `Last-Modified` date and an `ETag` built from the date
+and size of the file, and the router answers a `Range` header on a `GET`:
+
+| Request | Answer |
+|---|---|
+| `Range: bytes=0-499`, `bytes=500-`, `bytes=-500` | `206`, `Content-Range: bytes 0-499/1234`, only that slice read from disk |
+| a range starting past the end, `bytes=-0`, any range of an empty file | `416`, `Content-Range: bytes */1234`, no body |
+| several ranges (`bytes=0-1,5-6`), a malformed header, another unit | the header is ignored: `200`, the whole file |
+| `If-Range` with the current `ETag` or `Last-Modified` | the range is answered |
+| `If-Range` with another validator, or a weak `ETag` | `200`, the whole file, as the client's copy is outdated |
+
+A `HEAD`, another method, or a file response with another status than `200` ignores `Range`.
+Multipart answers (`multipart/byteranges`) are not supported. `ETag` and `Last-Modified` only serve
+`If-Range`: `If-None-Match` and `If-Modified-Since` are not answered with a `304`. A header of the
+same name set with `WithHeaders()` replaces them, and `If-Range` is compared to yours.
+
 [← Requests and validation](./11-requests-and-validation.md) · [Contents](./README.md) · [API documentation →](./13-api-documentation.md)

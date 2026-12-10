@@ -21,10 +21,18 @@ public sealed class StaticServerTests : IDisposable
 
     public void Dispose() => Directory.Delete(root, true);
 
-    async Task<Response> Route(string path, bool secure = true, bool supportsIndex = true, string method = "GET")
+    async Task<Response> Route(string path, bool secure = true, bool supportsIndex = true, string method = "GET", IReadOnlyDictionary<string, string>? headers = null)
     {
         var router = new Router(new RouterConfiguration(loadControllers: false, apis: [new StaticServer(Path.Combine(root, "public"), secure, supportsIndex)]));
-        return await router.Route(new Request(method, path));
+        return await router.Route(new Request(method, path, headers: headers));
+    }
+
+    [Fact]
+    public async Task AServedFileAnswersARange()
+    {
+        var response = await Route("/css/app.css", headers: new Dictionary<string, string> { ["Range"] = "bytes=-2" });
+
+        Assert.Equal((StatusCode.PartialContent, new ByteRange(5, 2), "bytes 5-6/7"), (response.Status, response.FileRange, response.GetHeader("Content-Range")));
     }
 
     [Theory]
