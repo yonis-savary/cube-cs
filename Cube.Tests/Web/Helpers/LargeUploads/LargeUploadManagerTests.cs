@@ -84,6 +84,23 @@ public sealed class LargeUploadManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task AFinishSentTwiceAtOnceKeepsTheFileItAssembled()
+    {
+        const int chunkCount = 16;
+        var chunk = new byte[256 * (int)Upload.KB];
+        var upload = Manager(maxSize: chunkCount * chunk.Length, maxChunks: chunkCount).Start();
+        for (var index = 0; index < chunkCount; index++)
+            await upload.AddChunkAsync(index, chunk, Cancellation);
+
+        var finishes = Enumerable.Range(0, 2).Select(_ => Task.Run(() => upload.FinishAsync(chunkCount, "track.mp3", temporaryFiles, Cancellation), Cancellation)).ToList();
+        await Task.WhenAll(finishes).ContinueWith(_ => { }, Cancellation);
+
+        var assembled = finishes.Where(finish => finish.IsCompletedSuccessfully).Select(finish => finish.Result.Upload!).ToList();
+        Assert.NotEmpty(assembled);
+        Assert.All(assembled, file => Assert.Equal(chunkCount * chunk.Length, new FileInfo(file.TempName).Length));
+    }
+
+    [Fact]
     public async Task AChunkSentAgainReplacesTheFirstOne()
     {
         var upload = Manager(maxSize: 4).Start();

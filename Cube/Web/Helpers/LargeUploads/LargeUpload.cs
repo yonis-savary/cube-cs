@@ -56,7 +56,8 @@ public sealed class LargeUpload
         if (size > configuration.MaxSize)
             return new LargeUploadResult(LargeUploadStatus.TooLarge);
 
-        var target = transfers.GetPath($"{Token}.upload");
+        // A unique name, so a finish sent twice at once never deletes the file the other one assembled
+        var target = transfers.GetPath($"{Token}.{Guid.NewGuid():N}.upload");
         try
         {
             await Assemble(parts, target, cancellation);
@@ -76,7 +77,7 @@ public sealed class LargeUpload
 
     static async Task Assemble(IEnumerable<FileInfo> parts, string target, CancellationToken cancellation)
     {
-        await using var output = OwnerOnlyFiles.Open(target, FileMode.Create, FileOptions.Asynchronous);
+        await using var output = OwnerOnlyFiles.Open(target, FileMode.CreateNew, FileOptions.Asynchronous);
         foreach (var part in parts)
         {
             await using var input = new FileStream(part.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);

@@ -194,8 +194,9 @@ replaces the first one: a failed chunk is retried without starting over.
 | `Size`, `Delete()` | the bytes received so far; abandons the transfer |
 | `DeleteExpired()` | removes the expired transfers, answers how many |
 
-The assembled `Upload` is named after `filename` (without its directories), typed from its content,
-and deleted when the request ends unless `Move()` took it, as a form upload. Its chunks live in
+The assembled `Upload` is named after `filename` (without its directories) and deleted when the
+request ends unless `Move()` took it, as a form upload. It is typed from its content. A finish sent twice at once assembles
+two separate files, so neither loses its upload. Its chunks live in
 `Storage/LargeUploads/<token>`, readable by the application's user only. A transfer expires when no
 chunk arrived for its `Lifetime`: `Start()` deletes the expired ones, and a
 [schedule](./27-schedules.md) calling `DeleteExpired()` cleans up when uploads are rare.
