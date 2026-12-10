@@ -153,6 +153,7 @@ internal sealed partial class SchemaBuilder
 
         var knownPaths = PathsOf(schema, "").ToHashSet();
         var objectPaths = PathsWhere(schema, "", child => child["properties"] is JsonObject).ToHashSet();
+        // A key under a value the example leaves null, such as a relation not loaded, cannot be checked
         var unknownKey = declared.All.FirstOrDefault(key => !knownPaths.Contains(key) && objectPaths.Contains(ParentPathOf(key)));
         if (unknownKey is not null)
             throw new InvalidOperationException($"{owner} declares the key [{unknownKey}], which is not in {source}");
@@ -177,7 +178,6 @@ internal sealed partial class SchemaBuilder
         return JsonSerializer.SerializeToNode(output, Http.Response.JsonOptions);
     }
 
-    // The keys that turn null when every nullable column of the example is null, its relations' included
     static IEnumerable<string> NullableColumnPaths(ModelResource resource, RelationTree tree, JsonNode? example)
     {
         var model = ExampleModel(resource.ModelType, tree);
@@ -475,7 +475,6 @@ internal sealed partial class SchemaBuilder
             WithMaps(child, mapKeys, path == "" ? key : $"{path}.{key}");
     }
 
-    // A key under a value the example leaves null, such as a relation not loaded, cannot be checked: only object paths are
     static IEnumerable<string> PathsWhere(JsonObject schema, string path, Func<JsonObject, bool> predicate)
     {
         if (predicate(schema))
