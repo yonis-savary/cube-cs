@@ -25,3 +25,7 @@ The [`guidelines/`](./guidelines) folder holds the rules for AI agents working o
 - Changelog: @guidelines/changelog.md
 - Documentation: @guidelines/documentation.md
 - Distribution (nothing on NuGet, used from a submodule): @guidelines/distribution.md
+
+[`guidelines/framework-version.md`](./guidelines/framework-version.md) is not for this repository:
+applications include it so that their agents know how to change their version of cube-cs. Keep it
+in step with [Installation](./docs/01-installation.md).

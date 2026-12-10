@@ -31,6 +31,16 @@ git commit -m "build: upgrade cube-cs to v0.2.0"
 
 `git -C lib/cube describe --tags` tells which version a checkout uses.
 
+## Agents
+
+[guidelines/framework-version.md](../guidelines/framework-version.md) tells an AI agent working on
+your application how to read and change the version of cube-cs, and where the changelogs are.
+Include it from your application's `CLAUDE.md`:
+
+```markdown
+@lib/cube/guidelines/framework-version.md
+```
+
 ## Building
 
 Clone your application with `git clone --recurse-submodules`, or run `git submodule update --init`
