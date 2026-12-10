@@ -7,7 +7,15 @@ public static class MimeTypes
 {
     public const string Default = "application/octet-stream";
 
-    static readonly FileExtensionContentTypeProvider Extensions = new();
+    // ASP.NET Core knows no .flac, and gives .ogg the video type where RFC 5334 reserves .ogg for Ogg audio
+    static readonly FileExtensionContentTypeProvider Extensions = new()
+    {
+        Mappings =
+        {
+            [".flac"] = "audio/flac",
+            [".ogg"] = "audio/ogg",
+        },
+    };
 
     static readonly (byte[] Signature, int Offset, string Type)[] Signatures =
     [
@@ -21,6 +29,7 @@ public static class MimeTypes
         ([0x1F, 0x8B], 0, "application/gzip"),
         ("ID3"u8.ToArray(), 0, "audio/mpeg"),
         ("OggS"u8.ToArray(), 0, "audio/ogg"),
+        ("fLaC"u8.ToArray(), 0, "audio/flac"),
         ("ftyp"u8.ToArray(), 4, "video/mp4"),
     ];
 

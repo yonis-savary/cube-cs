@@ -157,7 +157,7 @@ var path = request.Validated<Upload>("scan")!.Move("Invoices", $"{reference}.pdf
 reads a base64 string or a data URI, whose declared type must match the content, and
 `UploadRule.FromRawBody()` reads the whole body of a request validating `RequestSource.RawBody`,
 bytes untouched. `WithMimeType()` checks the type found in the content, from its first bytes:
-images, PDF, ZIP, gzip, MP3, Ogg, MP4, and text.
+images, PDF, ZIP, gzip, MP3, Ogg, FLAC, MP4, and text.
 
 ## Large uploads
 
@@ -227,7 +227,7 @@ replaces the first one: a failed chunk is retried without starting over.
 
 The assembled `Upload` is named after `filename` (without its directories) and deleted when the
 request ends unless `Move()` took it, as a form upload. Its `Type` comes from its first bytes when
-they are a known signature (image, PDF, ZIP, gzip, MP3, Ogg, MP4), otherwise from the extension of
+they are a known signature (image, PDF, ZIP, gzip, MP3, Ogg, FLAC, MP4), otherwise from the extension of
 `filename`: a `.csv` is `text/csv`, a `.wav` is `audio/wav`. A finish sent twice at once assembles
 two separate files, so neither loses its upload. Its chunks live in
 `Storage/LargeUploads/<token>`, readable by the application's user only. A transfer expires when no
