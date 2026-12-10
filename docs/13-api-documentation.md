@@ -13,7 +13,7 @@ what the router already knows:
 | the rules of the `Request` subclass | the JSON body of a `POST`, `PUT` or `PATCH` route, the query parameters otherwise, and a `422` |
 | a model slug | a `404` |
 | the return type | `void` or `Task`: `204`; a model: its schema, plus `204` when nullable; another type: its schema by reflection; `Response` or `object`: nothing |
-| response attributes | of the middlewares, then the class, then the method, a later one replacing the same status |
+| response attributes | of the middlewares, then the class, then the method, a later one replacing the same status; on one method or class, only resource responses with a `Key` share a status |
 
 Attributes describe what the code cannot say:
 
@@ -29,6 +29,11 @@ public Response List(Request request) => ...;
 [ResourceResponse(typeof(WebhookResource), Key = "webhook", Json = """{"secret": "whsec_abcdef"}""", Status = StatusCode.Created)]
 public Response CreateWebhook(Request request) => ...;
 
+// {"track": <TrackResource>, "album": <AlbumResource>}
+[ResourceResponse(typeof(TrackResource), Key = "track")]
+[ResourceResponse(typeof(AlbumResource), Key = "album")]
+public Response ShowTrack(Request request, Track track) => ...;
+
 [RawBody("text/csv")]
 [RawResponse(Status = StatusCode.Unauthorized, Json = """{"error": "expired"}""")]
 public Response Import(Request request) => ...;
@@ -39,7 +44,7 @@ public Response Import(Request request) => ...;
 | `Endpoint(summary)` | the summary, `Description` and `OperationId` (camelCase of the summary by default) |
 | `Hidden` | leaves the method or class out |
 | `ModelResponse(type)` | a model, `IsArray`, with the relations of `With` loaded and typed at every level (`"agency.products"`) |
-| `ResourceResponse(type)` | a resource, its schema and example made from the factory's model; with `Key`, the resource sits under that key, beside the values of `Json` |
+| `ResourceResponse(type)` | a resource, its schema and example made from the factory's model; with `Key`, the resource sits under that key, beside the values of `Json` and the other resources of the same `Status` |
 | `ObjectResponse(type)` | any type, described by reflection |
 | `RawResponse` | a JSON example (`Json` or `File`), or a binary body for another `MimeType` |
 | `NoContentResponse(description)` | a `204` |

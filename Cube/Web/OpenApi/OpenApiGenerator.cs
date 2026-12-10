@@ -262,9 +262,16 @@ public sealed partial class OpenApiGenerator(OpenApiConfiguration configuration)
 
     static void AddDeclaredResponses(JsonObject responses, MemberInfo source, SchemaBuilder schemas)
     {
-        foreach (var attribute in source.GetCustomAttributes<ResponseAttribute>(false))
-            responses[attribute.Status.ToString()] = attribute.Describe(schemas);
+        foreach (var sameStatus in source.GetCustomAttributes<ResponseAttribute>(false).GroupBy(attribute => attribute.Status))
+            responses[sameStatus.Key.ToString()] = DescribeTogether(source, [.. sameStatus], schemas);
     }
+
+    static JsonObject DescribeTogether(MemberInfo source, List<ResponseAttribute> attributes, SchemaBuilder schemas) => attributes switch
+    {
+        [var single] => single.Describe(schemas),
+        _ when attributes.All(attribute => attribute is ResourceResponseAttribute) => ResourceResponseAttribute.DescribeTogether([.. attributes.Cast<ResourceResponseAttribute>()], schemas),
+        _ => throw new InvalidOperationException($"[{source.Name}] declares {attributes.Count} responses of status {attributes[0].Status}: only resource responses with a Key can share one"),
+    };
 
     static void AddReturnTypeResponses(JsonObject responses, MethodInfo method, SchemaBuilder schemas)
     {

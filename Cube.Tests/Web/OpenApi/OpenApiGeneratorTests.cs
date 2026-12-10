@@ -133,6 +133,10 @@ public class CatalogEndpoints
     [ResourceResponse(typeof(CatalogProductResource), Key = "product", Json = """{"secret": "whsec_abcdef", "tags": {"color": "red"}}""", NullableKeys = ["secret"], MapKeys = ["tags"])]
     public Response Reveal(Request request) => new();
 
+    [ResourceResponse(typeof(CatalogProductResource), Key = "product", Json = """{"token": "tok_abcdef"}""", Status = StatusCode.Created)]
+    [ResourceResponse(typeof(TranslatedProductResource), Key = "related", IsArray = true, Status = StatusCode.Created)]
+    public Response Duplicate(Request request) => new();
+
     [RawBody("text/csv")]
     public void Import(Request request)
     {
@@ -411,6 +415,28 @@ public sealed class OpenApiGeneratorTests
         var exception = Assert.Throws<InvalidOperationException>(() => attribute.Describe(new SchemaBuilder()));
 
         Assert.Contains(message, exception.Message);
+    }
+
+    [Fact]
+    public void ResourcesOfTheSameStatusSitTogetherUnderTheirKeys()
+    {
+        var content = Generate([Route.Post("/products/{id}/duplicate", endpoints.Duplicate)])["paths"]!["/products/{id}/duplicate"]!["post"]!["responses"]!["201"]!["content"]!["application/json"]!;
+
+        Assert.Equal("""["product","token","related"]""", content["schema"]!["required"]!.ToJsonString());
+        Assert.Equal("array", content["schema"]!["properties"]!["related"]!["type"]!.GetValue<string>());
+        Assert.Equal("tok_abcdef", content["example"]!["token"]!.GetValue<string>());
+        Assert.NotNull(content["example"]!["related"]![0]!["labels"]);
+    }
+
+    [Fact]
+    public void ResponsesSharingAStatusMustBeResourcesUnderDifferentKeys()
+    {
+        var unkeyed = new ResourceResponseAttribute(typeof(CatalogProductResource));
+        var sameKey = new ResourceResponseAttribute(typeof(TranslatedProductResource)) { Key = "product" };
+        var keyed = new ResourceResponseAttribute(typeof(CatalogProductResource)) { Key = "product" };
+
+        Assert.Contains("has no Key", Assert.Throws<InvalidOperationException>(() => ResourceResponseAttribute.DescribeTogether([keyed, unkeyed], new SchemaBuilder())).Message);
+        Assert.Contains("describe the key [product]", Assert.Throws<InvalidOperationException>(() => ResourceResponseAttribute.DescribeTogether([keyed, sameKey], new SchemaBuilder())).Message);
     }
 
     [Fact]

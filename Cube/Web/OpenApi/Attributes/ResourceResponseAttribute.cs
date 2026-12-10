@@ -42,4 +42,33 @@ public sealed class ResourceResponseAttribute(Type resource) : JsonExampleRespon
 
         return WithContent(new JsonObject { ["schema"] = wrapped, ["example"] = wrappedExample });
     }
+
+    internal static JsonObject DescribeTogether(IReadOnlyList<ResourceResponseAttribute> responses, SchemaBuilder schemas)
+    {
+        var unkeyed = responses.FirstOrDefault(response => response.Key is null);
+        if (unkeyed is not null)
+            throw new InvalidOperationException($"The [{unkeyed.Resource.Name}] response shares the status {unkeyed.Status} with other resources, but has no Key to place it in");
+
+        var properties = new JsonObject();
+        var required = new JsonArray();
+        var example = new JsonObject();
+        foreach (var response in responses)
+        {
+            var content = response.Describe(schemas)["content"]![response.MimeType]!;
+            foreach (var (name, schema) in content["schema"]!["properties"]!.AsObject())
+            {
+                if (properties.ContainsKey(name))
+                    throw new InvalidOperationException($"Two responses of status {response.Status} describe the key [{name}], the second in the [{response.Resource.Name}] one");
+
+                properties[name] = schema!.DeepClone();
+                example[name] = content["example"]![name]?.DeepClone();
+            }
+
+            foreach (var key in content["schema"]!["required"]!.AsArray())
+                required.Add(key!.DeepClone());
+        }
+
+        var schemaTogether = new JsonObject { ["type"] = "object", ["properties"] = properties, ["required"] = required };
+        return responses[0].WithContent(new JsonObject { ["schema"] = schemaTogether, ["example"] = example });
+    }
 }
