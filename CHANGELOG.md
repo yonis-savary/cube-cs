@@ -6,6 +6,26 @@ application's code, data or configuration, and say which. How this file is kept:
 
 ## Unreleased
 
+## v0.4.0
+
+045525dfc - Concurrent queue workers [breaking]
+
+- `cube:queue -q <queue> --concurrency N`, `Loop(concurrency: N)` and the `concurrency` of
+  `WebProcessRunnersConfiguration` (`new Dictionary<Type, int> { [typeof(SendInvoices)] = 4 }`)
+  process `N` items of a queue at once; a stop finishes the items in flight.
+- [breaking] `Loop()` builds a new instance of the queue for each item, through the injector, in a
+  scope of its own: a field of the queue no longer carries over between items, and the queue must
+  be buildable by the injector. Move state that must outlive an item, such as a rate limit, into a
+  `[Shared]` component.
+- With `DatabaseQueueDriver`, a worker that loses an item to another one takes the next item
+  instead of waiting as if the queue were empty.
+
+27cb2f6ef - FLAC and Ogg typed as audio
+
+- `MimeTypes.FromFileName()`, and therefore `Response.File()` and uploads, type `.flac` as
+  `audio/flac` and `.ogg` as `audio/ogg` instead of `application/octet-stream` and `video/ogg`.
+- `MimeTypes.FromContent()` recognises the FLAC signature.
+
 ## v0.3.0
 
 14ba087d0 - Query parameters on any route
