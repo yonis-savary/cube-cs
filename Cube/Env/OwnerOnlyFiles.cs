@@ -5,9 +5,9 @@ internal static class OwnerOnlyFiles
     const UnixFileMode FilePermissions = UnixFileMode.UserRead | UnixFileMode.UserWrite;
     const UnixFileMode DirectoryPermissions = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
-    public static FileStream Open(string path, FileMode mode)
+    public static FileStream Open(string path, FileMode mode, FileOptions fileOptions = FileOptions.None)
     {
-        var options = new FileStreamOptions { Mode = mode, Access = FileAccess.Write };
+        var options = new FileStreamOptions { Mode = mode, Access = FileAccess.Write, Options = fileOptions };
         // Setting UnixCreateMode throws on Windows, even to null
         if (!OperatingSystem.IsWindows())
             options.UnixCreateMode = FilePermissions;

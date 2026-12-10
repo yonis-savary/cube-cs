@@ -128,4 +128,86 @@ reads a base64 string or a data URI, whose declared type must match the content,
 bytes untouched. `WithMimeType()` checks the type found in the content, from its first bytes:
 images, PDF, ZIP, gzip, MP3, Ogg, MP4, and text.
 
+## Large uploads
+
+A file larger than `MaxBodySize` is sent in chunks. `LargeUploadManager` opens a transfer with an
+unguessable token, stores each chunk as it arrives, and assembles them into one `Upload` when the
+client says how many it sent. cube-cs declares no route for it: your controller does.
+
+```csharp
+public sealed class FinishTrackUploadRequest : Request
+{
+    public override Rule GetRules() => Param.Object(new()
+    {
+        ["chunks"] = Param.Integer().IsBetween(1L, 10_000L),
+        ["filename"] = Param.String(),
+    });
+}
+
+public sealed class TrackUploadController : Controller
+{
+    public override void Routes(Router router) => router.AddRoutes(
+        Route.Post("/track-uploads", Start),
+        Route.Put("/track-uploads/{token}/{int:chunk}", AddChunk),
+        Route.Post("/track-uploads/{token}/finish", Finish));
+
+    static object Start(Request request, LargeUploadManager uploads) => new { token = uploads.Start().Token };
+
+    // The chunk is the raw body, sent as application/octet-stream
+    static async Task<Response> AddChunk(Request request, string token, int chunk, LargeUploadManager uploads)
+    {
+        if (uploads.Find(token) is not { } upload)
+            return Response.NotFound("Unknown upload");
+
+        return await upload.AddChunkAsync(chunk, request.RawBody) switch
+        {
+            LargeUploadStatus.Ok => Response.NoContent(),
+            LargeUploadStatus.TooLarge => Response.ContentTooLarge("The track is too large"),
+            _ => Response.UnprocessableContent("Invalid chunk"),
+        };
+    }
+
+    static async Task<Response> Finish(FinishTrackUploadRequest request, string token, LargeUploadManager uploads)
+    {
+        if (uploads.Find(token) is not { } upload)
+            return Response.NotFound("Unknown upload");
+
+        var result = await upload.FinishAsync((int)request.Validated<long>("chunks"), request.Validated<string>("filename")!);
+        if (result.Upload is not { } track)
+            return Response.UnprocessableContent(result.Status.ToString());
+
+        return Response.Created(new { path = track.Move("Tracks") });   // Storage/Tracks, like any upload
+    }
+}
+```
+
+The client cuts the file into chunks smaller than `MaxBodySize` and numbers them from `0`. The
+index decides the order, not the arrival, so chunks may be sent in parallel, and a chunk sent again
+replaces the first one: a failed chunk is retried without starting over.
+
+| Member | Does |
+|---|---|
+| `LargeUploadManager.Start()` | opens a transfer, `Token` to give to the client |
+| `Find(token)` | the transfer, or `null` for an unknown, malformed or expired token |
+| `AddChunkAsync(index, content)` | stores a chunk: `Ok`, `InvalidChunk` (index outside `0` to `MaxChunks - 1`) or `TooLarge` (the chunks would exceed `MaxSize`), nothing written then |
+| `FinishAsync(chunkCount, filename)` | assembles chunks `0` to `chunkCount - 1` into an `Upload` and removes the transfer, or answers `MissingChunks`, `InvalidChunk` or `TooLarge` without an upload |
+| `Size`, `Delete()` | the bytes received so far; abandons the transfer |
+| `DeleteExpired()` | removes the expired transfers, answers how many |
+
+The assembled `Upload` is named after `filename` (without its directories), typed from its content,
+and deleted when the request ends unless `Move()` took it, as a form upload. Its chunks live in
+`Storage/LargeUploads/<token>`, readable by the application's user only. A transfer expires when no
+chunk arrived for its `Lifetime`: `Start()` deletes the expired ones, and a
+[schedule](./27-schedules.md) calling `DeleteExpired()` cleans up when uploads are rare.
+`FinishAsync()` checks the size again: chunks sent in parallel may each pass `MaxSize` on their
+own.
+
+```csharp
+new LargeUploadManagerConfiguration(
+    storageName: "LargeUploads",          // the Storage child holding the transfers
+    maxSize: 2 * Upload.GB,               // 1 GiB by default
+    maxChunks: 10_000,                    // indexes 0 to 9999
+    lifetime: TimeSpan.FromHours(6));     // a day by default
+```
+
 [← Routing and middlewares](./10-routing-and-middlewares.md) · [Contents](./README.md) · [Controllers and responses →](./12-controllers-and-responses.md)

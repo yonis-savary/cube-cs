@@ -11,7 +11,11 @@ public sealed class TemporaryFiles : Component<TemporaryFiles>, IDisposable
     {
         var path = Path.Combine(Path.GetTempPath(), $"{prefix}{Guid.NewGuid():N}");
         OwnerOnlyFiles.Open(path, FileMode.CreateNew).Dispose();
+        return Track(path);
+    }
 
+    internal string Track(string path)
+    {
         lock (pathsLock)
             paths.Add(path);
 

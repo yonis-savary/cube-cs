@@ -23,7 +23,8 @@ var lines = reports.Read("2026/week-49.csv");
 On Linux and macOS, the files and directories `Storage` creates are readable by the user running
 the application only (`0600` and `0700`), so another account of the machine cannot read them; a file
 or directory that already exists keeps its permissions. The entries of `LocalDiskCacheDriver` and the
-temporary files holding uploads are created the same way. A process running as another user, such
+temporary files holding uploads, [large uploads](./11-requests-and-validation.md#large-uploads)
+included, are created the same way. A process running as another user, such
 as a web server serving files from `Storage/`, needs its permissions granted explicitly.
 
 `Storage.WithInstance(new Storage(dir), ...)` points a test, or a part of the application, at another
