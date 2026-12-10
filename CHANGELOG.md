@@ -6,6 +6,43 @@ application's code, data or configuration, and say which. How this file is kept:
 
 ## Unreleased
 
+14ba087d0 - Query parameters on any route
+
+- `Request.GetQueryRules()` validates the query string on its own, beside the body, and its errors
+  join those of the body in the `422`. `ValidatedQuery(key)`, `ValidatedQuery<T>(key)`,
+  `ValidateQuery()` and `ValidateQueryAsync()` read it; `IsValid()` and `AssertValid()` check both.
+- `make:openapi` documents those rules as query parameters on any route, a `POST` included, and
+  `[QueryParameter(name, type)]` documents one for a route without a `Request` class.
+
+5e4f21dbe - Several resources in one response [breaking]
+
+- `[ResourceResponse]` attributes of the same `Status`, each with its `Key`, sit together in one
+  object: `{"track": <TrackResource>, "album": <AlbumResource>}`.
+- [breaking] Two other response attributes of the same status on one method or class stop
+  `make:openapi`, where the last one replaced the others: keep the one you want.
+
+f84afc0ad - Nullable, optional and map keys in JSON examples [breaking]
+
+- `[RawResponse]` and `[ResourceResponse]` take `NullableKeys`, `OptionalKeys` and `MapKeys` for
+  their `Json`, and `[MapKeys(...)]` declares the maps of a resource: a map is described as
+  `additionalProperties`, from its first value.
+- [breaking] Every key of the `Json` of a `[RawResponse]` or `[ResourceResponse]` is required, at
+  every level, in the generated document: list in `OptionalKeys` the keys a client may not get.
+
+166edfb98 - Nullable columns in resource schemas
+
+- A resource key fed by a nullable column of its model, or of a loaded relation, is nullable in
+  the generated document without `[NullableKeys]`.
+- `[NullableKeys]` and `[OptionalKeys]` no longer stop `make:openapi` for a key under a relation the
+  response does not load.
+
+ae565a9fb - Loaded relations typed in model responses
+
+- `[ModelResponse(With = ...)]` describes each loaded relation, at every level, as its model or a
+  list of it, so client generators keep them.
+- A `HasOne` whose key is a non-null column with a foreign key to its target is never `null`,
+  in the model schema and once loaded.
+
 ## v0.2.0
 
 eba383835 - Large uploads sent in chunks
