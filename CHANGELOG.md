@@ -6,6 +6,8 @@ application's code, data or configuration, and say which. How this file is kept:
 
 ## Unreleased
 
+## v0.3.0
+
 14ba087d0 - Query parameters on any route
 
 - `Request.GetQueryRules()` validates the query string on its own, beside the body, and its errors
