@@ -38,13 +38,17 @@ public Response Import(Request request) => ...;
 |---|---|
 | `Endpoint(summary)` | the summary, `Description` and `OperationId` (camelCase of the summary by default) |
 | `Hidden` | leaves the method or class out |
-| `ModelResponse(type)` | a model, `IsArray`, with the relations of `With` loaded |
+| `ModelResponse(type)` | a model, `IsArray`, with the relations of `With` loaded and typed at every level (`"agency.products"`) |
 | `ResourceResponse(type)` | a resource, its schema and example made from the factory's model; with `Key`, the resource sits under that key, beside the values of `Json` |
 | `ObjectResponse(type)` | any type, described by reflection |
 | `RawResponse` | a JSON example (`Json` or `File`), or a binary body for another `MimeType` |
 | `NoContentResponse(description)` | a `204` |
 | `RawBody(mimeType)` | a binary request body |
 | `NullableKeys(...)`, `OptionalKeys(...)` | on a resource: keys its example does not show as nullable or optional, `*` for array items (`lines.*.note`) |
+
+A relation in a model schema is an array of its model for a `HasMany`, and its model or `null` for
+a `HasOne`, unless its key is a non-null column with a foreign key to the target (`.NotNull().References<Product>("id")`):
+that relation is never `null` once loaded.
 
 A resource, a `RawResponse` or the `Json` of a `ResourceResponse` is described from its example: a
 string written as an RFC 3339 date-time, as `DateTimeConfiguration` outputs dates by default, gets

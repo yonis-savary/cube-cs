@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Cube.Core;
 using Cube.Data.Models;
+using Cube.Data.Models.Relations;
 using Cube.Data.Sql;
 using Cube.Web.Http.Rules;
 using Cube.Web.OpenApi.Attributes;
@@ -126,13 +127,7 @@ internal sealed partial class SchemaBuilder
         _ => [],
     };
 
-    public JsonObject LoadedModel(Type modelType, IReadOnlyList<string> relations)
-    {
-        var reference = ModelRef(modelType);
-        return relations.Count == 0
-            ? reference
-            : new JsonObject { ["allOf"] = new JsonArray(reference, LoadedRelations(modelType, RelationTree.From(relations))) };
-    }
+    public JsonObject LoadedModel(Type modelType, IReadOnlyList<string> relations) => LoadedModel(modelType, RelationTree.From(relations));
 
     public (JsonObject Schema, JsonNode? Example) Resource(Type resourceType, IReadOnlyList<string> relations)
     {
@@ -170,12 +165,7 @@ internal sealed partial class SchemaBuilder
 
         var required = new JsonArray([.. prototype.GetFields().Keys.Select(key => (JsonNode?)key)]);
         foreach (var relation in prototype.GetRelations())
-        {
-            var target = ModelRef(relation.TargetType);
-            properties[relation.Name] = relation.HoldsMany
-                ? ArrayOf(target)
-                : new JsonObject { ["oneOf"] = new JsonArray(target, new JsonObject { ["type"] = "null" }) };
-        }
+            properties[relation.Name] = RelationSchema(prototype, relation, ModelRef(relation.TargetType));
 
         var example = ModelFactory.For(modelType).CopyWith(ModelFactory.SeedOf(modelType.FullName!), RelationTree.From([])).MakeModel(null);
         return new JsonObject
@@ -187,26 +177,46 @@ internal sealed partial class SchemaBuilder
         };
     }
 
-    static JsonObject LoadedRelations(Type modelType, RelationTree tree)
+    JsonObject LoadedModel(Type modelType, RelationTree tree)
+    {
+        var reference = ModelRef(modelType);
+        return tree.Children.Count == 0
+            ? reference
+            : new JsonObject { ["allOf"] = new JsonArray(reference, LoadedRelations(modelType, tree)) };
+    }
+
+    JsonObject LoadedRelations(Type modelType, RelationTree tree)
     {
         var prototype = Model.Instanciate(modelType);
-        var schema = new JsonObject { ["required"] = new JsonArray([.. tree.Children.Keys.Select(key => (JsonNode?)key)]) };
         var properties = new JsonObject();
         foreach (var (name, subtree) in tree.Children)
         {
-            if (subtree.Children.Count == 0)
-                continue;
-
             var relation = prototype.GetRelation(name);
-            var loaded = LoadedRelations(relation.TargetType, subtree);
-            properties[name] = relation.HoldsMany ? new JsonObject { ["items"] = loaded } : loaded;
+            properties[name] = RelationSchema(prototype, relation, LoadedModel(relation.TargetType, subtree));
         }
 
-        if (properties.Count > 0)
-            schema["properties"] = properties;
-
-        return schema;
+        return new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = properties,
+            ["required"] = new JsonArray([.. tree.Children.Keys.Select(key => (JsonNode?)key)]),
+        };
     }
+
+    static JsonObject RelationSchema(Model owner, Relation relation, JsonObject target)
+    {
+        if (relation.HoldsMany)
+            return ArrayOf(target);
+
+        return AlwaysFindsItsTarget(owner, relation) ? target : new JsonObject { ["oneOf"] = new JsonArray(target, new JsonObject { ["type"] = "null" }) };
+    }
+
+    // A non-null key under a foreign key constraint on the target column cannot point to a missing row
+    static bool AlwaysFindsItsTarget(Model owner, Relation relation) =>
+        owner.GetFields().TryGetValue(relation.FromColumn, out var key)
+            && !key.IsNullable
+            && key.ReferenceField == relation.ToColumn
+            && key.ReferenceTable == Model.Instanciate(relation.TargetType).GetTable();
 
     JsonObject FromObjectRule(ObjectParam rule)
     {

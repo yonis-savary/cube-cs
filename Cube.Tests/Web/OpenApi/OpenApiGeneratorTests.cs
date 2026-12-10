@@ -3,6 +3,7 @@ using Cube.Cli;
 using Cube.Cli.Commands.Make;
 using Cube.Data;
 using Cube.Data.Models;
+using Cube.Data.Models.Relations;
 using Cube.Env.Configuration;
 using Cube.Tests.Data.Models;
 using Cube.Web.Http;
@@ -51,6 +52,20 @@ public sealed class MisdeclaredProductResource : ModelResource<Product>
     public override object ToOutput(Product product) => new { id = product.Id };
 }
 
+public sealed class ProductReview : Model<ProductReview>, IModelDescriptor
+{
+    public static string Table => "product_review";
+
+    public static string? PrimaryKey => "id";
+
+    public static IReadOnlyDictionary<string, ModelField> Fields { get; } = ModelField.Collect(
+        ModelField.Id(),
+        ModelField.Integer("rating").NotNull(),
+        ModelField.Integer("product_id").NotNull().References<Product>("id"));
+
+    public HasOne<Product> Product => HasOne<Product>("product", "product_id", "id");
+}
+
 public sealed record ProductStock(int Quantity, string? Warehouse, DateOnly CountedOn);
 
 [RawResponse(Status = StatusCode.Unauthorized, Description = "Not logged in", Json = """{"error":"unauthorized"}""")]
@@ -68,6 +83,9 @@ public class CatalogEndpoints
     [Endpoint("Store a product", OperationId = "storeProduct")]
     [ModelResponse(typeof(Product), Status = StatusCode.Created, With = ["agency"])]
     public Response Store(StoreProductRequest request) => Response.Created();
+
+    [ModelResponse(typeof(ProductReview), IsArray = true, With = ["product.agency.products"])]
+    public Response Reviews(Request request) => new();
 
     [ResourceResponse(typeof(CatalogProductResource))]
     public Response Present(Request request, int id) => new();
@@ -189,6 +207,32 @@ public sealed class OpenApiGeneratorTests
 
         Assert.Equal("#/components/schemas/Product", created["allOf"]![0]!["$ref"]!.GetValue<string>());
         Assert.Equal("agency", created["allOf"]![1]!["required"]![0]!.GetValue<string>());
+        Assert.Equal("#/components/schemas/Agency", created["allOf"]![1]!["properties"]!["agency"]!["oneOf"]![0]!["$ref"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void ALoadedRelationIsTypedAtEveryLevel()
+    {
+        var reviews = Generate([Route.Get("/reviews", endpoints.Reviews)])["paths"]!["/reviews"]!["get"]!["responses"]!["200"]!["content"]!["application/json"]!["schema"]!;
+
+        var review = reviews["items"]!["allOf"]![1]!;
+        var product = review["properties"]!["product"]!;
+        Assert.Equal("#/components/schemas/ProductReview", reviews["items"]!["allOf"]![0]!["$ref"]!.GetValue<string>());
+        Assert.Equal("#/components/schemas/Product", product["allOf"]![0]!["$ref"]!.GetValue<string>());
+
+        var agency = product["allOf"]![1]!["properties"]!["agency"]!;
+        Assert.Equal("null", agency["oneOf"]![1]!["type"]!.GetValue<string>());
+        Assert.Equal("#/components/schemas/Agency", agency["oneOf"]![0]!["allOf"]![0]!["$ref"]!.GetValue<string>());
+        Assert.Equal("""{"type":"array","items":{"$ref":"#/components/schemas/Product"}}""", agency["oneOf"]![0]!["allOf"]![1]!["properties"]!["products"]!.ToJsonString());
+    }
+
+    [Fact]
+    public void ARelationWhoseKeyIsRequiredIsNeverNull()
+    {
+        var schemas = Generate([Route.Get("/reviews", endpoints.Reviews)])["components"]!["schemas"]!;
+
+        Assert.Equal("#/components/schemas/Product", schemas["ProductReview"]!["properties"]!["product"]!["$ref"]!.GetValue<string>());
+        Assert.NotNull(schemas["Product"]!["properties"]!["agency"]!["oneOf"]);
     }
 
     [Fact]
