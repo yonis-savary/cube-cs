@@ -46,6 +46,28 @@ public sealed class CatalogProductResource : ModelResource<Product>
     };
 }
 
+public sealed class PricedProductResource : ModelResource<Product>
+{
+    public override object ToOutput(Product product) => new
+    {
+        id = product.Id,
+        name = product.Name,
+        price = product.Price,
+        agency = product.Agency.IsLoaded ? new { name = product.Agency.Value?.Name, city = product.Agency.Value?.City } : null,
+    };
+}
+
+public sealed class StrictPriceProductResource : ModelResource<Product>
+{
+    public override object ToOutput(Product product) => new { id = product.Id, price = product.Price!.Value };
+}
+
+[NullableKeys("agency.city")]
+public sealed class AgencyCityProductResource : ModelResource<Product>
+{
+    public override object ToOutput(Product product) => new { id = product.Id, agency = product.Agency.IsLoaded ? new { city = "Lyon" } : null };
+}
+
 [NullableKeys("country")]
 public sealed class MisdeclaredProductResource : ModelResource<Product>
 {
@@ -295,6 +317,36 @@ public sealed class OpenApiGeneratorTests
         var exception = Assert.Throws<InvalidOperationException>(() => attribute.Describe(new SchemaBuilder()));
 
         Assert.Contains(message, exception.Message);
+    }
+
+    [Fact]
+    public void AResourceKeyFedByANullableColumnIsNullable()
+    {
+        var (schema, _) = new SchemaBuilder().Resource(typeof(PricedProductResource), ["agency"]);
+
+        var properties = schema["properties"]!;
+        Assert.Equal("""["number","null"]""", properties["price"]!["type"]!.ToJsonString());
+        Assert.Equal("string", properties["name"]!["type"]!.GetValue<string>());
+        Assert.Equal("""["string","null"]""", properties["agency"]!["properties"]!["city"]!["type"]!.ToJsonString());
+        Assert.Equal("string", properties["agency"]!["properties"]!["name"]!["type"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void AResourceReadingANullableColumnAsSetKeepsItsDeclaredTypes()
+    {
+        var (schema, _) = new SchemaBuilder().Resource(typeof(StrictPriceProductResource), []);
+
+        Assert.Equal("number", schema["properties"]!["price"]!["type"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void AKeyDeclaredUnderARelationNotLoadedIsIgnored()
+    {
+        var (unloaded, _) = new SchemaBuilder().Resource(typeof(AgencyCityProductResource), []);
+        var (loaded, _) = new SchemaBuilder().Resource(typeof(AgencyCityProductResource), ["agency"]);
+
+        Assert.NotNull(unloaded["properties"]!["agency"]);
+        Assert.Equal("""["string","null"]""", loaded["properties"]!["agency"]!["properties"]!["city"]!["type"]!.ToJsonString());
     }
 
     [Fact]

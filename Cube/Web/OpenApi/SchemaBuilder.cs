@@ -135,26 +135,82 @@ internal sealed partial class SchemaBuilder
             throw new ArgumentException($"[{resourceType.FullName}] is not a resource: expected a class extending ModelResource<TModel>", nameof(resourceType));
 
         var resource = (ModelResource)Injector.Instance.Instanciate(resourceType);
-        var model = ModelFactory.For(resource.ModelType)
-            .CopyWith(ModelFactory.SeedOf(resource.ModelType.FullName!), RelationTree.From(relations))
-            .MakeModel(null);
-
-        // A resource may load relations: on an empty database in dry-run mode, the example never reads a real row
-        var exampleDatabase = new Database();
-        var output = exampleDatabase.DryRun(() => Database.WithInstance(exampleDatabase, () => resource.OutputOf(model)));
-        var example = JsonSerializer.SerializeToNode(output, Http.Response.JsonOptions);
-
-        var nullableKeys = resourceType.GetCustomAttribute<NullableKeysAttribute>()?.Keys ?? [];
-        var optionalKeys = resourceType.GetCustomAttribute<OptionalKeysAttribute>()?.Keys ?? [];
+        var tree = RelationTree.From(relations);
+        var example = ExampleOf(resource, ExampleModel(resource.ModelType, tree));
         var schema = FromData(example);
 
+        var declaredNullableKeys = resourceType.GetCustomAttribute<NullableKeysAttribute>()?.Keys ?? [];
+        var optionalKeys = resourceType.GetCustomAttribute<OptionalKeysAttribute>()?.Keys ?? [];
         var knownPaths = PathsOf(schema, "").ToHashSet();
-        var unknownKey = nullableKeys.Concat(optionalKeys).FirstOrDefault(key => !knownPaths.Contains(key));
+        var objectPaths = ObjectPathsOf(schema, "").ToHashSet();
+        var unknownKey = declaredNullableKeys.Concat(optionalKeys).FirstOrDefault(key => !knownPaths.Contains(key) && objectPaths.Contains(ParentPathOf(key)));
         if (unknownKey is not null)
             throw new InvalidOperationException($"[{resourceType.Name}] declares the key [{unknownKey}], which is not in what its ToOutput() answers");
 
+        var nullableKeys = declaredNullableKeys.Concat(NullableColumnPaths(resource, tree, example)).ToList();
         return (WithDeclaredKeys(schema, nullableKeys, optionalKeys, ""), example);
     }
+
+    static Model ExampleModel(Type modelType, RelationTree tree) =>
+        ModelFactory.For(modelType).CopyWith(ModelFactory.SeedOf(modelType.FullName!), tree).MakeModel(null);
+
+    static JsonNode? ExampleOf(ModelResource resource, Model model)
+    {
+        // A resource may load relations: on an empty database in dry-run mode, the example never reads a real row
+        var exampleDatabase = new Database();
+        var output = exampleDatabase.DryRun(() => Database.WithInstance(exampleDatabase, () => resource.OutputOf(model)));
+        return JsonSerializer.SerializeToNode(output, Http.Response.JsonOptions);
+    }
+
+    // The keys that turn null when every nullable column of the example is null, its relations' included
+    static IEnumerable<string> NullableColumnPaths(ModelResource resource, RelationTree tree, JsonNode? example)
+    {
+        var model = ExampleModel(resource.ModelType, tree);
+        ClearNullableColumns(model);
+
+        JsonNode? cleared;
+        try
+        {
+            cleared = ExampleOf(resource, model);
+        }
+        catch (Exception)
+        {
+            // A ToOutput() reading a nullable column as always set cannot be told null: its keys keep their declared nullability
+            return [];
+        }
+
+        return PathsTurnedNull(example, cleared, "");
+    }
+
+    static void ClearNullableColumns(Model model)
+    {
+        foreach (var field in model.GetFields().Values.Where(field => field.IsNullable && !field.IsPrimaryKey))
+            model.Set(field.Name, null);
+
+        foreach (var reference in model.References.Values)
+        {
+            IEnumerable<Model> related = reference switch
+            {
+                Model one => [one],
+                IEnumerable<Model> many => many,
+                _ => [],
+            };
+            foreach (var relatedModel in related)
+                ClearNullableColumns(relatedModel);
+        }
+    }
+
+    static IEnumerable<string> PathsTurnedNull(JsonNode? example, JsonNode? cleared, string path) => (example, cleared) switch
+    {
+        (not null, null) when path != "" => [path],
+        (JsonObject values, JsonObject clearedValues) => values
+            .Where(value => clearedValues.ContainsKey(value.Key))
+            .SelectMany(value => PathsTurnedNull(value.Value, clearedValues[value.Key], path == "" ? value.Key : $"{path}.{value.Key}")),
+        (JsonArray { Count: > 0 } items, JsonArray { Count: > 0 } clearedItems) => PathsTurnedNull(items[0], clearedItems[0], path == "" ? "*" : $"{path}.*"),
+        _ => [],
+    };
+
+    static string ParentPathOf(string path) => path.LastIndexOf('.') is var separator && separator < 0 ? "" : path[..separator];
 
     JsonObject ModelSchema(Type modelType)
     {
@@ -386,6 +442,19 @@ internal sealed partial class SchemaBuilder
             var childPath = path == "" ? key : $"{path}.{key}";
             yield return childPath;
             foreach (var descendant in PathsOf(child, childPath))
+                yield return descendant;
+        }
+    }
+
+    // A key under a value the example leaves null, such as a relation not loaded, cannot be checked
+    static IEnumerable<string> ObjectPathsOf(JsonObject schema, string path)
+    {
+        if (schema["properties"] is JsonObject)
+            yield return path;
+
+        foreach (var (key, child) in ChildrenOf(schema))
+        {
+            foreach (var descendant in ObjectPathsOf(child, path == "" ? key : $"{path}.{key}"))
                 yield return descendant;
         }
     }

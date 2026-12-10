@@ -52,7 +52,12 @@ that relation is never `null` once loaded.
 
 A resource, a `RawResponse` or the `Json` of a `ResourceResponse` is described from its example: a
 string written as an RFC 3339 date-time, as `DateTimeConfiguration` outputs dates by default, gets
-`"format": "date-time"`. Each model reached gets a component schema, with an example from its factory. Routes without
+`"format": "date-time"`. A key of a resource fed by a nullable column is nullable without
+`NullableKeys`: cube-cs makes a second example with every nullable column of the model and of its
+loaded relations set to `null`, and every key that turns `null` there is nullable. A `ToOutput()`
+that throws on that second example, such as one reading `product.Price!.Value`, keeps the types of
+the first. A declared key under a value the example leaves `null`, such as a relation the response
+does not load, is not checked. Each model reached gets a component schema, with an example from its factory. Routes without
 methods, `[Hidden]` routes, `Route.File()` and lambdas without `[Endpoint]` are left out and
 listed in the command output. A method serving several operations, such as one route answering both `GET` and
 `POST`, suffixes its `operationId` with each HTTP method (`callHookGet`, `callHookPost`). Two other operations with
