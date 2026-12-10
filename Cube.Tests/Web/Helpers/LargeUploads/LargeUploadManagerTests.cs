@@ -83,6 +83,22 @@ public sealed class LargeUploadManagerTests : IDisposable
         Assert.False(File.Exists(file.TempName));
     }
 
+    [Theory]
+    [InlineData("ID3", "notes.txt", "audio/mpeg")]
+    [InlineData("artist,title", "playlist.csv", "text/csv")]
+    [InlineData("RIFF\u0000\u0001", "track.wav", "audio/wav")]
+    [InlineData("artist,title", "playlist", "text/plain")]
+    [InlineData("\u0000\u0001", "track.unknown", "application/octet-stream")]
+    public async Task TheAssembledFileIsTypedByItsContentThenItsExtension(string content, string filename, string type)
+    {
+        var upload = Manager().Start();
+        await upload.AddChunkAsync(0, Bytes(content), Cancellation);
+
+        var file = (await upload.FinishAsync(1, filename, temporaryFiles, Cancellation)).Upload!;
+
+        Assert.Equal(type, file.Type);
+    }
+
     [Fact]
     public async Task AFinishSentTwiceAtOnceKeepsTheFileItAssembled()
     {

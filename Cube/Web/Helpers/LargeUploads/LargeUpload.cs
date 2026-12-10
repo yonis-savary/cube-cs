@@ -70,7 +70,8 @@ public sealed class LargeUpload
 
         Delete();
         (temporaryFiles ?? TemporaryFiles.Instance).Track(target);
-        return new LargeUploadResult(LargeUploadStatus.Ok, new Upload("file", Path.GetFileName(filename), MimeTypes.FromFile(target), target, size));
+        var name = Path.GetFileName(filename);
+        return new LargeUploadResult(LargeUploadStatus.Ok, new Upload("file", name, TypeOf(target, name), target, size));
     }
 
     public void Delete() => transfers.Delete(Token);
@@ -83,6 +84,17 @@ public sealed class LargeUpload
             await using var input = new FileStream(part.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
             await input.CopyToAsync(output, cancellation);
         }
+    }
+
+    // A signature in the content wins over the name the client sent; text or unknown content is typed by its extension
+    static string TypeOf(string path, string filename)
+    {
+        var detected = MimeTypes.FromFile(path);
+        if (detected is not (MimeTypes.Default or "text/plain"))
+            return detected;
+
+        var named = MimeTypes.FromFileName(filename);
+        return named == MimeTypes.Default ? detected : named;
     }
 
     IEnumerable<FileInfo> ChunkFiles() =>
